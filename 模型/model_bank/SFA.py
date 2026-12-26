@@ -1,12 +1,5 @@
-# from scipy.linalg import expm
 import scipy.linalg
-# import scipy.stats as stats
 import numpy as np
-# import matplotlib.pyplot as plt
-# import seaborn as sns
-# from matplotlib.font_manager import FontProperties
-# import math
-# from scipy import stats
 from utils_tools import find_kde, calculate_statistics
 import matplotlib.pyplot as plt
 # plt.rcParams['font.sans-serif']=['simhei']
@@ -74,9 +67,7 @@ class SFA:
         T = feature
         S = self.get_diff_data(T, 0)
         feature_value = np.diag(S.T@S)/np.diag(T.T@T)
-        # 修正：判据可能把所有特征都划成 slow（sf_num == 维度），
-        # 后面 feature[:, sf_num:] 就是空数组，Te 统计量算不出来、直接 IndexError。
-        # 至少留一个 fast 特征、也至少留一个 slow 特征。
+        # slow 与 fast 特征各保留至少 1 个，避免一侧子空间为空
         d = int(np.shape(feature)[1])
         self.sf_num = int(np.clip(sum(feature_value - slow_fast_criterion <= 0), 1, max(1, d - 1)))
         return self.sf_num
@@ -90,9 +81,7 @@ class SFA:
         raw_data = data_original.copy()
         self.data_mean = np.mean(data_original,0)
         self.data_std = np.std(data_original,0)
-        # 常数列（std=0）会让标准化除零 -> NaN -> scipy.linalg.eig 直接抛
-        # "array must not contain infs or NaNs"（ThermalPlantA_case07 等案例）。
-        # std 小于 1e-12 时按 1.0 处理：非常数列的数值完全不变。
+        # 训练段常数列的 std 视为 1，避免标准化时除零
         self.data_std = np.where(self.data_std < 1e-12, 1.0, self.data_std)
         data_original = (data_original - self.data_mean)/(self.data_std)
 
@@ -103,12 +92,9 @@ class SFA:
         self.EB = self.get_EB(org_data)
         diff_data = self.get_diff_data(org_data, axis=0)
         self.EZ = self.get_ZB(diff_data)
-        # 兜底①：清洗协方差里的非有限值（秩亏时 np.cov 会出 NaN）。
-        # 数值本来就有限时是恒等操作，不影响其它案例。
+        # 协方差含非有限值时置 0；矩阵秩亏时加相对 1e-8 的岭正则
         self.EB = np.nan_to_num(self.EB, nan=0.0, posinf=0.0, neginf=0.0)
         self.EZ = np.nan_to_num(self.EZ, nan=0.0, posinf=0.0, neginf=0.0)
-        # 兜底②：常数列/完全共线会让 EB 奇异，广义特征分解给出发散结果。
-        # 仅在真正秩亏时加岭正则（相对量级 1e-8），良态案例完全不改。
         _d = self.EB.shape[0]
         try:
             _rank_def = np.linalg.matrix_rank(self.EB) < _d
@@ -143,15 +129,10 @@ class SFA:
         return feature
     
     def _limit(self, stat):
-        """把 KDE 控制限包一层，处理两种退化情形。
+        """计算控制限；统计量为常数、无变化或 KDE 失败时给出可用阈值。
 
-        1) 统计量在训练段上几乎无变化（例如 slow/fast 划分后某一侧子空间近似为零），
-           seaborn 的 KDE 拟合会失败（ax.lines 为空）→ 原来的实现直接 IndexError。
-        2) 统计量本身是常数时，KDE 同样不可用。
-
-        第 2 种情形不能退化成「阈值取常数」：SPE 的比较是 `>=`，常数阈值会让所有点都报警。
-        这种统计量没有任何分辨力，阈值设为 +inf（永不报警），让另一路统计量单独工作，
-        比把所有样本都标成异常要诚实得多。
+        常数或接近零波动的统计量没有分辨力，阈值取 +inf（不报警），避免把全部样本判为异常；
+        KDE 拟合失败时退化为训练分位数。
         """
         s = np.asarray(stat, dtype=float).ravel()
         s = s[np.isfinite(s)]
@@ -177,17 +158,10 @@ class SFA:
         Td = calculate_statistics(feature[:, :self.sf_num], type='SPE')
         Te = calculate_statistics(feature[:, self.sf_num:], type='SPE')
 
-        # diff_feature = self.get_diff_data(feature)
-        # cov_diff_feature = np.cov(diff_feature.T)
-        # Sd = calculate_statistics(diff_feature[:, :self.sf_num], cov=cov_diff_feature[:self.sf_num,:self.sf_num], type='T2')
-        # Se = calculate_statistics(diff_feature[:, self.sf_num:], cov=cov_diff_feature[self.sf_num:,self.sf_num:], type='T2')
         if is_train:
             # Estimate control limits from training statistics via KDE
             self.Td_kzx = self._limit(Td)
             self.Te_kzx = self._limit(Te)
-            # self.Sd_kzx = find_kde(Sd, confidence)
-            # self.Se_kzx = find_kde(Se, confidence)
-        # return [Td, Te, Sd, Se], [self.Td_kzx, self.Te_kzx, self.Sd_kzx, self.Se_kzx]
         return [Td, Te], [self.Td_kzx, self.Te_kzx]
 
     def score(self,test_data,fault_start,fault_end,overall=False):

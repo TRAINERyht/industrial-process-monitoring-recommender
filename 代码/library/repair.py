@@ -153,7 +153,7 @@ def default_suggestions():
     return [
         "按标准格式整理：每行一个采样点，含 case_id（案例名）、segment（normal_train 正常训练段 / to_detect_before_fault 故障前正常段 / to_detect_after_fault 故障段）、sample_idx（可选）和传感器变量列",
         "如果只有 0/1 标签列，再补一列 train/test 划分（训练段标记），系统才能区分正常训练段与待检测段",
-        "没有标签就无法计算各模型真实 F1，不能建成案例库；缺少合格数据时可用公开带标签数据集：TEP、3W 海上油井、SMD、SKAB、MetroPT3、IndMRec 基准库",
+        "没有标签就无法计算各模型真实 F1，不能建成案例库；缺少合格数据时可用公开带标签数据集：TEP、3W 海上油井、SMD、SKAB、MetroPT3 等",
         "对照示例：界面建库面板的「下载建库示例」（测试数据/历史数据建库示例.xlsx）",
     ]
 

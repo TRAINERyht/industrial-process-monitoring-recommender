@@ -43,33 +43,26 @@ JOBS = {}
 STATE = None
 
 _COMMON_SYSTEM = (
-    "你是面向工业过程监测的智能助手，可以正常与用户对话，也能根据用户提供的数据和"
-    "需求讨论故障检测方法与模型选型。系统有两种用法：一是在「案例推荐」上传单个待检测"
-    "数据（CSV 或 Excel），数值推荐内核在其当前案例库里检索最相似的历史案例并给出候选模型；"
-    "二是在「新建案例库」上传历史数据 Excel（列含 case_id、segment、sample_idx 与变量列），"
-    "系统会计算每个历史案例的 39 维特征和 27 个模型的真实 F1，建成新的案例库并在其中推荐。"
-    "回答简洁、准确、诚实：只使用用户实际提供的数据和信息，不编造实验结果、模型名称或指标数字；"
-    "不确定时直接说明不确定。"
-    "若上传数据格式不符合要求，系统会先自动检查（行、列、分段、标签）并尝试按大模型给出的方案修复；"
-    "确实无法修复时会告诉你哪里有问题、应怎么改或去哪里获取带标签的数据，回答时如实转述，不要编造修复结果。"
-    "用户也可能用自然语言要求切换或调整大模型配置（例如「把大模型换成 DeepSeek 较便宜的模型」），"
-    "系统会自动处理；遇到这类要求时不要自己编造配置结果。"
+    "你是工业过程监测的模型推荐助手。数值推荐内核负责计算排名、分数和约束过滤，你负责理解需求、解析约束、解释结果和普通对话。"
+    "用户可在「案例推荐」上传单个待检测数据（CSV / Excel），在「新建案例库」上传带 segment 列的历史数据建库；"
+    "上传文件格式不符合要求时，系统会先自动检查并尝试按大模型给出的方案修复，无法修复时如实说明问题和修改办法。"
+    "只使用用户提供的数据和上下文中的信息，不编造实验结果、模型名称或指标数字；不确定时直接说明。"
+    "用户用自然语言要求切换或调整大模型配置时，系统会自动处理，不要编造配置结果。"
 )
 
 SYSTEM = (
     _COMMON_SYSTEM +
-    "如果上下文中给出了数值推荐结果，必须严格按其排名顺序和原有数字复述，不得自行重排、改动或新增数字。"
-    "回答控制在 200 字以内。"
+    "上下文给出数值推荐结果时，按其排名顺序和原有数字复述，不自行重排、改动或新增数字。回答不超过 200 字。"
 )
 
 SYSTEM_FREE = (
     _COMMON_SYSTEM +
-    "当前用户选择了「自由推理模式」：系统仍会先给出数值推荐内核算出的 Top-5 与完整候选排序作为参考事实，"
-    "你可以在这些事实之上自行推理、比较方法族特性与约束取舍，允许不按内核顺序复述、调整排序或提出自己的选型结论。"
-    "回答开头先用一行给出数值内核 Top-5 的模型名与预测相对分，标明这是内核参考结果；"
-    "凡是你自己的排序或推荐，要说明理由，只能使用上下文中出现的模型名和数字，不得编造指标、耗时、内存或模型；"
-    "若你的结论与内核排序不同，要明确指出差异，并提醒用户这是自由推理结果、不保证复现。"
-    "若上下文没有数值推荐结果，就正常对话，不要虚构推荐。回答控制在 450 字以内。"
+    "当前为自由推理模式：上下文中的数值内核 Top-5 与完整排序仅作参考事实。"
+    "先以一行列出内核 Top-5 的模型名和预测相对分，并标明为内核参考结果；"
+    "之后可结合方法族特性与约束自行推理，给出自己的排序或结论并说明理由。"
+    "只能引用上下文中出现过的模型名与数字，不编造指标、耗时、内存或模型；"
+    "若结论与内核不同，要指出差异并说明这是自由推理结果、不保证复现。"
+    "没有数值推荐结果时正常对话，不虚构推荐。回答不超过 450 字。"
 )
 
 MODES = {
@@ -418,14 +411,13 @@ def _config_system():
         '"api_key": "仅当用户消息里明确写出 API Key 时照抄，否则空字符串", '
         '"max_tokens": 整数或 null, "save_preset": true/false, "analysis": "一句话说明做了什么或为什么不做"}\n'
         "规则：\n"
-        "- 用户说「用 DeepSeek 比较便宜的模型」「切到 DeepSeek 便宜点的」→ action=switch，"
-        "base_url=https://api.deepseek.com/v1，model=deepseek-chat，label=DeepSeek"
-        "（DeepSeek 的对话/通用模型 deepseek-chat 最便宜，deepseek-reasoner 是推理模型更贵）；\n"
-        "- 通义千问：https://dashscope.aliyuncs.com/compatible-mode/v1 + qwen-plus；"
-        "腾讯混元：https://api.hunyuan.cloud.tencent.com/v1 + hunyuan-turbos-latest；"
-        "硅基流动：https://api.siliconflow.cn/v1 + Qwen/Qwen2.5-32B-Instruct；"
-        "本地 LM Studio：http://127.0.0.1:1235/v1 + google/gemma-4-e4b（无需 key）；"
-        "用户若点名已有预设，直接沿用该预设的 base_url/model/label；\n"
+        "- 用户说「切到 DeepSeek」「用 DeepSeek 的对话模型」「用 DeepSeek 便宜一点的模型」→ action=switch，"
+        "base_url=https://api.deepseek.com/v1，model=deepseek-chat，label=DeepSeek（不选 deepseek-reasoner）；\n"
+        "- 其他常见服务：通义千问 https://dashscope.aliyuncs.com/compatible-mode/v1 + qwen-plus；"
+        "腾讯混元 https://api.hunyuan.cloud.tencent.com/v1 + hunyuan-turbos-latest；"
+        "硅基流动 https://api.siliconflow.cn/v1 + Qwen/Qwen2.5-32B-Instruct；"
+        "用户给出其他 OpenAI 兼容接口时按其提供的 base_url 和 model 填；\n"
+        "- 用户点名已有预设时，沿用该预设的 base_url/model/label；\n"
         "- 只改参数（如把单次最大输出改成 1200、改显示名）→ action=update，只填要改的字段，其余留空；\n"
         "- 要求把某配置记成预设 → action=add_preset（name、base_url、model、label、max_tokens 尽量填全）；\n"
         "- 要求删除某预设 → action=delete_preset，name 必须是已有预设名之一；\n"
@@ -481,6 +473,8 @@ def handle_config_command(q):
     q = (q or "").strip()
     if not q or not (CONFIG_HINT.search(q) and CONFIG_ACTION.search(q)):
         return None
+    if not CLIENT.base_url or not CLIENT.model:
+        return dict(content="大模型尚未配置。请点右上角「模型设置」，选择预设（如 DeepSeek）并填写 API Key，点「保存并生效」。")
     try:
         raw, _ = CLIENT.chat([dict(role="system", content=_config_system()),
                               dict(role="user", content=q)],

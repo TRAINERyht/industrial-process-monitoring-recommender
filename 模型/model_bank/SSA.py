@@ -28,7 +28,6 @@ class analytic_ssa:
             sliceSigma = np.matrix(data.T.dot(data))/(data.shape[0]-1)
         else:
             sliceSigma = np.matrix(data.T.dot(data))
-        # import ipdb;ipdb.set_trace()
 
         self._S = self._S+(sliceMu.T.dot(sliceMu)+2*sliceSigma.dot((self._totalSigma_pinv).dot(sliceSigma)))/N
     
@@ -39,32 +38,16 @@ class analytic_ssa:
         data = self.sc.fit_transform(data)
         data = pd.DataFrame(data)
 
-        # population = slice_sample(data=data,N=N,length=1/N)
         population = data.copy()
         length = int(data.shape[0]/N)
         totalMu = np.matrix(np.mean(population))        
 
         totalSigma = np.matrix(population.T.dot(population))/(population.shape[0]-1)
-        # Regularize the covariance: TEP_fault1 has ~480 train samples but 52
-        # variables, so the empirical covariance can be singular or nearly so
-        # under float32 arithmetic, which makes scipy.linalg.eigh refuse
-        # the generalized eigen-decomposition ("leading minor not positive
-        # definite"). A tiny ridge on the diagonal keeps the math identical
-        # to first order while making totalSigma numerically positive
-        # definite.
+        # 对协方差加微小岭正则，避免训练段变量数接近样本数时数值非正定
         eps = max(1e-6, 1e-6 * float(np.trace(totalSigma)) / totalSigma.shape[0])
         self._epsI = eps * np.eye(totalSigma.shape[0])
-        # Use the pseudo-inverse instead of `self._totalSigma.I` in calculate():
-        # 5 datasets (GasPlantC_case03, ThermalPlantA_case05/07,
-        # ThermalPlantB_case08, ThermalPlantC_case05) have rank-deficient
-        # covariance (constant columns and/or linear dependencies -- here rank
-        # is 9/12, 61/62, 53/58, 191/198, 32/33). np.matrix.I raised
-        # "Singular matrix" there and the whole (dataset, model) cell was
-        # recorded as -1. pinv projects the degenerate directions out, which is
-        # the same as dropping the constant columns, and always succeeds.
+        # 用伪逆处理秩亏协方差（常数列或线性相关），避免奇异矩阵报错
         self._totalSigma_pinv = np.linalg.pinv(np.asarray(totalSigma))
-        # if np.linalg.det(totalSigma) == 0:
-        #     import ipdb;ipdb.set_trace()
         self._totalSigma = totalSigma
         self._S =  -np.matrix(totalMu.T.dot(totalMu))-2*totalSigma
         for i in range(N):
@@ -83,16 +66,7 @@ class analytic_ssa:
     
     def get_statistics(self, raw_test_data, is_train=False):
         feature = self.transform(raw_test_data)
-        # ------------------------------------------------------------------
-        # 参考分布必须固定为「训练（正常）数据」的均值与协方差。
-        # 原实现是 `cov = np.cov(feature.T)`，即用「传进来的那份数据自己」
-        # 算协方差：训练阶段等于训练分布（对），但打分阶段变成了「测试集
-        # 自己的协方差 / 自己的均值」。于是故障段的 T2 是相对「被故障拉偏
-        # 后的均值」来量的，故障几乎被自归一化掉 —— 实测在 TEP 上
-        # PCs=2..6 平均 F1 仅 0.0405，改成训练参考后为 0.3661（约 9 倍）。
-        # 同时 calculate_statistics 的 T2 是不去均值的二次型 x'Σ⁻¹x，这里
-        # 统一切换成标准马氏距离 (x-μ)'Σ⁻¹(x-μ)，保证阈值与统计量同尺度。
-        # ------------------------------------------------------------------
+        # 参考分布固定为训练段特征的均值与协方差，测试阶段沿用训练参考
         if is_train:
             self.ref_mu = feature.mean(axis=0)
             self.ref_cov = np.atleast_2d(np.cov(feature.T))
@@ -109,7 +83,6 @@ class analytic_ssa:
         T2_fault,_ = self.get_statistics(test_data)
         self.T2_fault = T2_fault
         T2_kzx = [self.T2_kzx]
-        # import ipdb;ipdb.set_trace()
         TP = sum(np.array(T2_fault[0][fault_start:fault_end])>=T2_kzx[0])
         TN = sum(np.array(T2_fault[0][:fault_start])<T2_kzx[0]) + \
                 sum(np.array(T2_fault[0][fault_end:])<T2_kzx[0])

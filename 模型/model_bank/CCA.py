@@ -2,7 +2,6 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy import linalg
-# from PCA import PCA
 from scipy import stats
 from random import choice
 from sklearn.preprocessing import StandardScaler
@@ -24,18 +23,14 @@ class CVA:
     def SVDdecomposition(self, Yp, Yf):
         self.sc_p = StandardScaler()
         self.sc_f = StandardScaler()
-        # import ipdb;ipdb.set_trace()
         Yp_norm = self.sc_p.fit_transform(Yp)
         Yf_norm = self.sc_f.fit_transform(Yf)
-        # Yp_norm = Yp
-        # Yf_norm = Yf
 
         pn = Yp_norm.shape[0]
         Sxy = Yp_norm.T@Yf_norm/(pn - 1)
 
         Sxx = np.cov(Yp_norm.T)
         Syy = np.cov(Yf_norm.T)
-        # import ipdb;ipdb.set_trace()
         # Robust inverse with ridge + pseudo-inverse fallback: with few samples
         # per variable (or collinear sensors) Sxx/Syy are singular, and the old
         # np.linalg.inv raised LinAlgError. Callers (get_meta_feature.py) caught
@@ -73,7 +68,6 @@ class CVA:
         self.S = S
         self.get_load_matrix()
         self.A = self.load.T@self.Sxx_
-        # import ipdb;ipdb.set_trace()
         self.P = (np.eye(self.load.shape[0]) - self.load@self.load.T)@self.Syy_
 
 
@@ -82,7 +76,6 @@ class CVA:
         self.SVDdecomposition(Yp,Yf)
 
         self.get_statistics(raw_test_data=data,is_train=True)
-        # import ipdb;ipdb.set_trace()
         return self.U, self.S
     
     def get_statistics(self, raw_test_data, is_train=False):
@@ -95,13 +88,11 @@ class CVA:
         """
         Yp, _ = self.hankelpf(raw_test_data,self.p,self.f,is_test= not is_train)
         data_nor = self.sc_p.transform(Yp)
-        # import ipdb;ipdb.set_trace()
         
         feature = data_nor@self.A.T
         e_feature = data_nor@self.P
         Td = calculate_statistics(feature[:, :], type='SPE')
         Te = calculate_statistics(e_feature[:, :], type='SPE')
-        # import ipdb;ipdb.set_trace()
         if is_train:
             # Estimate control limits from training statistics via KDE
             self.Td_kzx = find_kde(Td, self.confidence)
@@ -175,11 +166,9 @@ class CVA:
         Yf = np.empty((f*ny, M))
         
         for m in range(M):
-            # import ipdb;ipdb.set_trace()
             Yp[:, m] = y[m:m+p].flatten()  # Column-wise flattening
             if not is_test:
                 Yf[:, m] = y[m+p:m+p+f].flatten()
-        # import ipdb;ipdb.set_trace()
 
         return Yp.T, Yf.T
 
@@ -190,15 +179,10 @@ class CVA:
             count = num
             self.load = self.U[:, :count]
             self.count = count
-            # print('The num of eigen values: ', count)
-            # print('The contribution is: ', np.sum(self.S[:count]) / np.sum(self.S))
             return count, self.load.T
         count = 1  # number of eigenvalues to retain
         while np.sum(self.S[:count]) / np.sum(self.S) < limit:
             count = count + 1
-        # print(count)
         self.load = self.U[:, :count]
         self.count = count
-        # print('The num of eigen values: ', count)
-        # print('The contribution is: ', np.sum(self.S[:count]) / np.sum(self.S))
         return count, self.load.T

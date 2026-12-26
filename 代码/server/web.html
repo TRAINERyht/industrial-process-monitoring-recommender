@@ -197,7 +197,7 @@ main{max-width:1120px;margin:10px auto 40px;padding:0 22px}
       <button id="btnPresetDel">删除选中预设</button>
     </div>
   </div>
-  <div class="hint" style="margin-top:10px">也可以直接在下方对话框里说「把大模型切换成 DeepSeek 比较便宜的模型」「单次最大输出改成 1200」「把当前配置保存为预设」，系统会自动测试连接并生效。</div>
+  <div class="hint" style="margin-top:10px">也可以直接在下方对话框里说「把大模型切换成 DeepSeek 的对话模型」「单次最大输出改成 1200」「把当前配置保存为预设」，系统会测试连接后生效。</div>
 </section>
 
 <main>
@@ -440,7 +440,7 @@ function setChatMode(m, persist){
   chatModeHint.classList.toggle('free', chatMode === 'free');
   chatModeHint.textContent = chatMode === 'free'
     ? '大模型在数值内核结果上自行推理，可调整排序或另给结论；每次回答可能不同，不保证复现。'
-    : '大模型只把需求转成约束（排除族、速度、内存、精度），排名与数值全部由数值内核计算并校验；同一数据与约束下推荐排名与数值可复现。';
+    : '大模型把需求解析为约束（排除或倾向的方法族、速度、内存、精度），排名与数值由数值内核计算并校验；同一数据与约束下排名和数值可复现。';
   input.classList.toggle('freeInput', chatMode === 'free');
   if(persist !== false){ try{ localStorage.setItem('chatMode', chatMode); }catch(e){} }
 }
@@ -604,7 +604,7 @@ document.getElementById('libSel').onchange = async (e) => {
     if(!r.ok || !d.ok) throw new Error(d.error || '切换失败');
     baseRec = null; currentRec = null; lastMeasure = null; history = [];
     await refreshLibraries();
-    addMsg('assistant', '已切换到案例库「' + d.library.name + '」（' + d.library.n_ref + ' 个案例）。此前已计算的推荐结果已失效，下一次点「发送」会按新库重新检索。');
+    addMsg('assistant', '已切换到案例库「' + d.library.name + '」（' + d.library.n_ref + ' 个案例）。已计算的推荐结果已失效，下一次点「发送」会按新库重新检索。');
   }catch(err){ addMsg('assistant', '切换案例库失败：' + err.message); await refreshLibraries(); }
 };
 
@@ -852,7 +852,7 @@ loadHardware();
 try{ setChatMode(localStorage.getItem('chatMode') === 'free' ? 'free' : 'constraint', false); }
 catch(e){ setChatMode('constraint', false); }
 setInterval(check, 15000);
-addMsg('assistant', '系统已就绪。\n1. 上方选择案例库，上传待检测数据（CSV / Excel）并输入需求，发送后得到 Top-5 候选；\n2. 输入框上方可切换「约束模式 · 可复现」与「自由推理 · 不保证复现」；\n3. 上传带故障段标注的数据后，可点「实测 27 模型 F1」跑出真实排名并与预测对照；\n4. 右上角「模型设置」可切换大模型，也可直接说「把大模型切换成 DeepSeek 比较便宜的模型」。');
+addMsg('assistant', '系统已就绪。选择案例库后，在「案例推荐」上传待检测数据并发送需求，会给出 Top-5 候选与理由；「新建 / 扩充案例库」可用历史数据建库。右上角「模型设置」用于配置和切换大模型。');
 </script>
 </body>
 </html>

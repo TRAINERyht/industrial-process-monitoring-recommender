@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""可插拔大模型接口层：本地 gguf 与任意云端 OpenAI 兼容模型共用同一契约。
+"""可插拔大模型接口层：任意 OpenAI 兼容接口（云端或本地服务）。
 
 配置优先级：环境变量 > 本目录 llm_config.json。
 推荐器、39 维特征、模型画像、约束重排、事实包核验均不依赖具体提供商，
-换云端只需要改 base_url / api_key / model 三项（网页右上角可直接改）。
+换模型只需要改 base_url / api_key / model（网页右上角可直接改）。
 """
 import os
 import json
@@ -15,18 +15,16 @@ CFG_PATH = os.path.join(HERE, "llm_config.json")
 PRESETS_PATH = os.path.join(HERE, "presets.json")
 
 DEFAULT_CFG = dict(
-    base_url="http://127.0.0.1:1235/v1",
+    base_url="",
     api_key="",
-    model="google/gemma-4-e4b",
-    label="本地 gemma-4-e4b",
+    model="",
+    label="未配置大模型",
     max_tokens=900,
 )
 
 DEFAULT_PRESETS = [
     dict(name="DeepSeek（deepseek-chat）", label="DeepSeek",
          base_url="https://api.deepseek.com/v1", model="deepseek-chat", max_tokens=900),
-    dict(name="本地 LM Studio（gemma-4-e4b）", label="本地 LM Studio",
-         base_url="http://127.0.0.1:1235/v1", model="google/gemma-4-e4b", max_tokens=900),
     dict(name="腾讯混元（hunyuan-turbos-latest）", label="腾讯混元",
          base_url="https://api.hunyuan.cloud.tencent.com/v1", model="hunyuan-turbos-latest", max_tokens=900),
 ]
@@ -81,18 +79,22 @@ def load_config():
             cfg[k] = env
     if os.environ.get("LLM_MAX_TOKENS"):
         cfg["max_tokens"] = int(os.environ["LLM_MAX_TOKENS"])
-    cfg["base_url"] = cfg["base_url"].rstrip("/")
+    cfg["base_url"] = str(cfg.get("base_url") or "").strip().rstrip("/")
     return cfg
 
 
 class LLMClient:
     def __init__(self, cfg=None):
         self.cfg = cfg or load_config()
-        self.base_url = self.cfg["base_url"].rstrip("/")
+        self.base_url = str(self.cfg.get("base_url") or "").strip().rstrip("/")
         self.api_key = self.cfg.get("api_key", "")
-        self.model = self.cfg.get("model", "")
-        self.label = self.cfg.get("label", self.model)
+        self.model = str(self.cfg.get("model") or "")
+        self.label = self.cfg.get("label") or self.model or "未配置大模型"
         self.max_tokens = int(self.cfg.get("max_tokens", 900))
+
+    def _check_ready(self):
+        if not self.base_url or not self.model:
+            raise RuntimeError("大模型未配置：请点右上角「模型设置」，选择预设或填写接口地址与模型名后保存")
 
     def _headers(self):
         h = {"Content-Type": "application/json"}
@@ -101,6 +103,7 @@ class LLMClient:
         return h
 
     def _post(self, path, payload, timeout=300):
+        self._check_ready()
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(self.base_url + path, data=body,
                                      headers=self._headers())
@@ -130,6 +133,7 @@ class LLMClient:
         return content, d.get("timings")
 
     def models(self, timeout=10):
+        self._check_ready()
         req = urllib.request.Request(self.base_url + "/models", headers=self._headers())
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))

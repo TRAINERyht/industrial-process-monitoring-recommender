@@ -15,6 +15,5 @@
   },
   "metric": "euclid_robust",
   "k": 3,
-  "alpha": 0.5,
   "f1_term": "H块均F1"
 }

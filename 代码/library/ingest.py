@@ -136,7 +136,7 @@ def read_sheets(data, filename, header_row=0):
         try:
             xl = pd.ExcelFile(io.BytesIO(data), engine="xlrd")
         except Exception as ex:
-            raise ValueError("旧版 .xls 读取失败，请另存为 .xlsx 后重试（%s）" % ex)
+            raise ValueError("读取 .xls 文件失败，请另存为 .xlsx 后重试（%s）" % ex)
         return [(s, xl.parse(s, header=hdr)) for s in xl.sheet_names]
     if ext in (".csv", ".txt"):
         return [("", _read_csv_bytes(data, header_row=hdr))]

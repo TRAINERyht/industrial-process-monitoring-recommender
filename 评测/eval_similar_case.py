@@ -9,7 +9,6 @@
 用法：python eval_similar_case.py [--library TEP基准扩展库]
 """
 import argparse
-import json
 import os
 import sys
 

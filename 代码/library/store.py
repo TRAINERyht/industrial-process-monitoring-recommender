@@ -142,7 +142,7 @@ def make_recommender(lib):
     ref_idx = np.where(np.isin(lib["blocks"], cfg.get("ref_blocks", ["U"])))[0]
     if len(ref_idx) == 0:
         ref_idx = np.arange(len(lib["ids"]))
-    rec = CaseRecommender(lib, k=int(cfg.get("k", 3)), alpha=float(cfg.get("alpha", 0.5)),
+    rec = CaseRecommender(lib, k=int(cfg.get("k", 3)),
                           fit_idx=ref_idx, metric=cfg.get("metric", "euclid_robust"),
                           norm_X=norm_reference(lib),
                           warn_distance=cfg.get("warn_distance"),
