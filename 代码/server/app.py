@@ -31,6 +31,8 @@ from 代码.library.measure import run_measurement  # noqa: E402
 from 代码.features.multi_view import multi_view_features  # noqa: E402
 from 代码.policy.constraint import llm_parse, need_parse, normalize, rerank  # noqa: E402
 from 代码.policy import constraint as policy  # noqa: E402
+from 代码.policy import expert_knowledge as ek  # noqa: E402
+from 代码.policy import reason_chain as rc  # noqa: E402
 from 代码.hardware import detect_hardware, save_hardware  # noqa: E402
 from 代码.llm.client import LLMClient, load_presets, save_presets  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
@@ -48,20 +50,26 @@ _COMMON_SYSTEM = (
     "上传文件格式不符合要求时，系统会先自动检查并尝试按大模型给出的方案修复，无法修复时如实说明问题和修改办法。"
     "只使用用户提供的数据和上下文中的信息，不编造实验结果、模型名称或指标数字；不确定时直接说明。"
     "用户用自然语言要求切换或调整大模型配置时，系统会自动处理，不要编造配置结果。"
+    "专家知识库由领域专家预先录入，属于内在的默认约束，在每次推荐与约束重排中自动生效；"
+    "用户每轮单独提出的约束是临时要求，可追加更严格条件或改变倾向方法族，专家默认约束不被本轮未提及的字段抹除；"
+    "不要把专家知识说成用户刚刚提出的要求。"
+    "推理必须严格遵循固定的 1→6 步思维链（数据轮 Observe/Think/Act → 知识轮 Reason → 校验轮 Observe/Refine）："
+    "① 感知与维度核验 → ② 过程特征提取 → ③ 相似案例匹配 → ④ 预测相对分计算 → ⑤ 知识约束重排 → ⑥ 事实校验与解释；"
+    "不得跳步、颠倒顺序或补造中间数值，每一步只引用事实包中给出的真实观测值。"
 )
 
 SYSTEM = (
     _COMMON_SYSTEM +
-    "上下文给出数值推荐结果时，按其排名顺序和原有数字复述，不自行重排、改动或新增数字。回答不超过 200 字。"
+    "回答严格按固定 1→6 步编号组织，步骤 5 列出最终 Top-5 及其原有数字，步骤 6 说明预测相对分与离线统计口径；"
+    "按其排名顺序和原有数字复述，不自行重排、改动或新增数字。回答不超过 260 字。"
 )
 
 SYSTEM_FREE = (
     _COMMON_SYSTEM +
-    "当前为自由推理模式：上下文中的数值内核 Top-5 与完整排序仅作参考事实。"
-    "先以一行列出内核 Top-5 的模型名和预测相对分，并标明为内核参考结果；"
-    "之后可结合方法族特性与约束自行推理，给出自己的排序或结论并说明理由。"
-    "只能引用上下文中出现过的模型名与数字，不编造指标、耗时、内存或模型；"
-    "若结论与内核不同，要指出差异并说明这是自由推理结果、不保证复现。"
+    "当前为自由推理模式：仍须按固定 1→6 步思维链先写出内核的客观观测与解释，"
+    "步骤 5 先以一行列出内核 Top-5 的模型名和预测相对分并标明为内核参考结果；"
+    "在步骤 6 完成事实校验后，可结合方法族特性与约束自行推理，给出自己的排序或结论并说明理由，并说明这是自由推理结果、不保证复现。"
+    "只能引用上下文中出现过的模型名与数字，不编造指标、耗时、内存或模型。"
     "没有数值推荐结果时正常对话，不虚构推荐。回答不超过 450 字。"
 )
 
@@ -159,7 +167,8 @@ def format_abstain(rec):
     nn_txt = "；".join("%s（距离 %.2f，相似度 %.3f）" % (s["case"], s.get("distance", 0.0), s["similarity"])
                       for s in sims[:3]) if sims else "无"
     lines = [
-        "没有给出模型推荐：当前案例库「%s」中没有与上传数据足够相似的历史案例。" % libinfo.get("name", ""),
+        "没有给出模型推荐：固定思维链在步骤 3（相似案例匹配）终止，未进入预测与重排。"
+        "当前案例库「%s」中没有与上传数据足够相似的历史案例。" % libinfo.get("name", ""),
         "最近邻距离 %.2f，超过拒答阈值 %.2f（越小越相似；常规相似案例约在 %.1f 以内，%.1f–%.1f 为低置信）。"
         % (nd, rj, wd, wd, rj),
         "最接近的参考案例：" + nn_txt + "。",
@@ -223,7 +232,7 @@ def compute_recommendation(csv_text=None, file_name="上传文件", data_b64=Non
                "推荐结果置信度较低，建议补充同工况历史案例。" % (nd, wd, rj))
         advisory = (advisory + " " + msg).strip() if advisory else msg
 
-    return dict(
+    out = dict(
         ok=True, abstain=False, file=file_name, data_shape=meta,
         method_note=st["method_note"],
         top5=[with_profile(c) for c in raw["top_candidates"]],
@@ -236,6 +245,10 @@ def compute_recommendation(csv_text=None, file_name="上传文件", data_b64=Non
         brief="已提取 39 维特征，在案例库「%s」中检索最相似的 %d 个历史案例并按相似度加权汇总 F1。"
               % (st["name"], st["k"]),
     )
+    expert = ek.default_parsed() if ek.load_entries() else None
+    if expert:
+        out, _ = rerank(out, normalize({}), st["profile"], expert_parsed=expert)
+    return out
 
 
 def format_rec_fact(rec, free=False):
@@ -252,6 +265,9 @@ def format_rec_fact(rec, free=False):
              "当前案例库：%s（参考 %d 个历史案例）" % (lib_name, n_ref),
              rec.get("method_note") or st["method_note"],
              "当前排序：" + (rec.get("constraint_desc") or "无额外约束，按预测相对分排序")]
+    if rec.get("expert_constraints") and ek.describe_parsed(rec["expert_constraints"]):
+        lines.append("专家知识默认约束（专家预先录入、默认内在生效，不是用户本轮提出的要求）：" +
+                     ek.describe_parsed(rec["expert_constraints"]))
     if rec.get("nearest_distance") is not None:
         lines.append("最近邻距离 %.2f（越小越相似；常规相似案例约在 %.1f 以内，超过 %.1f 为低置信）" %
                      (rec["nearest_distance"], rec.get("warn_distance", 6.0),
@@ -279,6 +295,11 @@ def format_rec_fact(rec, free=False):
                  "也不要说成这段数据的真实 F1。" % f1_term)
     lines.append("标注【超预算备选】的候选不满足用户给出的数值上限，必须如实说明，不得当成合格候选推荐。")
     return "\n".join(lines)
+
+
+def format_chain_fact(rec, free=False):
+    """固定思维链事实包：6 步实际观测值 + 允许引用的模型名与数字。"""
+    return rc.chain_steps_fact(rec) + "\n\n" + format_rec_fact(rec, free=free)
 
 
 def format_measure_fact(m):
@@ -323,19 +344,8 @@ def verify_numbers(txt, rec):
 
 
 def template_reply(rec):
-    f1_term = rec.get("f1_term", "H块均F1")
-    lines = ["根据数值内核计算结果，" + (rec.get("constraint_desc") or "按预测相对分排序") + "，Top-5 候选如下："]
-    for c in rec["top5"]:
-        lines.append("%d. %s（%s族）：预测相对分 %.4f，实测耗时 %s ms，峰值内存 %s KB，%s %s%s。" %
-                     (c["rank"], c["model"], c["family"], c["predicted"],
-                      c.get("runtime_ms"), c.get("peak_kb"), f1_term, c.get("mean_f1_H"),
-                      "【超预算备选】" if c.get("over_budget") else ""))
-    lines.append("说明：预测相对分由相似历史案例 F1 加权估计，用于排序，不是这段数据的真实 F1；"
-                 "耗时、内存与 %s 为离线统计结果。详见下方卡片。" % f1_term)
-    if rec.get("low_confidence"):
-        lines.append("提示：最近邻距离 %.2f 超过预警阈值，库内缺少高度相似案例，结果置信度较低，"
-                     "建议补充同工况历史案例。" % rec.get("nearest_distance", 0.0))
-    return "\n".join(lines)
+    """固定 6 步思维链回退模板（约束模式事实校验不通过时使用）。"""
+    return rc.template_chain_reply(rec)
 
 
 def build_cfg_from_req(req):
@@ -718,7 +728,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, dict(ok=True, backend=CLIENT.label, model=CLIENT.model,
                                      base_url=CLIENT.base_url, library=st["name"],
                                      n_ref=st["n_ref"], n_cases=st["n_cases"], k=st["k"],
-                                     metric=st["metric"], f1_term=st["f1_term"]))
+                                     metric=st["metric"], f1_term=st["f1_term"],
+                                     expert_count=len(ek.load_entries())))
             except Exception as e:
                 self._send(200, dict(ok=False, backend=CLIENT.label,
                                      error="大模型接口不可用：%s" % e))
@@ -728,6 +739,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/hardware":
             self._send(200, dict(ok=True, hardware=policy.HARDWARE))
+            return
+        if path == "/api/expert":
+            self._send(200, ek.expert_state())
             return
         if path == "/api/examples":
             try:
@@ -816,6 +830,32 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     save_presets(keep)
                     self._send(200, dict(ok=True, presets=load_presets()))
+                return
+            if path == "/api/expert":
+                action = str(req.get("action") or "add").strip().lower()
+                if action in ("clear", "reset"):
+                    ek.save_entries([])
+                elif action == "delete":
+                    eid = str(req.get("id") or "").strip()
+                    entries = ek.load_entries()
+                    keep = [e for e in entries if e["id"] != eid]
+                    if len(keep) == len(entries):
+                        self._send(200, dict(ok=False, error="未找到该条专家知识"))
+                        return
+                    ek.save_entries(keep)
+                elif action == "replace":
+                    text = str(req.get("text") or "").strip()
+                    if not text:
+                        self._send(200, dict(ok=False, error="专家知识内容不能为空"))
+                        return
+                    ek.save_entries([dict(id="ek_1", text=line.strip())
+                                     for line in text.splitlines() if line.strip()])
+                else:
+                    _, err = ek.add_entry(req.get("text"))
+                    if err:
+                        self._send(200, dict(ok=False, error=err))
+                        return
+                self._send(200, ek.expert_state())
                 return
             if path == "/api/hardware/detect":
                 try:
@@ -941,8 +981,17 @@ class Handler(BaseHTTPRequestHandler):
         last_q = next((m.get("content", "") for m in reversed(req.get("messages", []))
                        if m.get("role") == "user"), "")
         st = STATE
-        # 自然语言改模型设置（切换/调参/增删预设）优先处理
+        # 专家知识录入/查看/清空优先处理（持久生效，不走数值推荐）
         typed_q = (last_q or "").split("\n\n【上传文件")[0]
+        expert_cmd = ek.handle_expert_command(typed_q)
+        if expert_cmd is not None:
+            self._send(200, dict(content=expert_cmd["content"],
+                                 attach="专家知识库已更新" if expert_cmd.get("expert_changed") else "专家知识库",
+                                 rec_out=None, timings=None, order_ok=None, library=st["name"],
+                                 expert_changed=bool(expert_cmd.get("expert_changed")),
+                                 mode=mode, reproducible=reproducible))
+            return
+        # 自然语言改模型设置（切换/调参/增删预设）优先处理
         handled = handle_config_command(typed_q)
         if handled is not None:
             self._send(200, dict(content=handled["content"], attach="已处理大模型设置", rec_out=None,
@@ -957,18 +1006,23 @@ class Handler(BaseHTTPRequestHandler):
             return
         if rec and rec.get("abstain"):
             txt = rec.get("abstain_message") or format_abstain(rec)
-            self._send(200, dict(content=txt, attach="未找到相似案例，未给出推荐", rec_out=None,
-                                 timings=None, order_ok=None, library=st["name"], mode=mode,
-                                 reproducible=reproducible, abstain=True))
+            self._send(200, dict(content=txt, attach="固定思维链在步骤 3 终止｜未找到相似案例，未给出推荐",
+                                 rec_out=None, timings=None, order_ok=None, chain_ok=None,
+                                 chain_steps=[dict(step=s, label=l, react=r) for s, l, r in rc.STEPS],
+                                 library=st["name"], mode=mode, reproducible=reproducible, abstain=True))
             return
         enforce_order = False
+        expert_parsed = ek.default_parsed() if ek.load_entries() else None
         if rec:
             q_parse = typed_q if typed_q else last_q
             parsed = llm_parse(q_parse, llm_chat) if need_parse(q_parse) else normalize({})
             if has_constraint(parsed):
                 base = req.get("base_rec") or rec
-                rec, _ = rerank(base, parsed, st["profile"])
+                rec, _ = rerank(base, parsed, st["profile"], expert_parsed=expert_parsed)
                 enforce_order = True
+            elif expert_parsed:
+                rec, _ = rerank(rec, normalize({}), st["profile"], expert_parsed=expert_parsed)
+                enforce_order = ("chat_mode" not in rec)
             elif "chat_mode" not in rec:
                 # 刚上传数据后的首次回答；若用户在问实测结果这类事实，则不强制复述预测 Top-5
                 qlow = q_parse or ""
@@ -983,31 +1037,39 @@ class Handler(BaseHTTPRequestHandler):
             sys_msg += "\n\n当前案例库：%s（%d 个案例，k=%d）。" % (
                 libinfo.get("name", st["name"]), libinfo.get("n_ref", st["n_ref"]),
                 libinfo.get("k", st["k"]))
-            sys_msg += "\n\n" + format_rec_fact(rec, free=(mode == "free"))
+            sys_msg += "\n\n" + format_chain_fact(rec, free=(mode == "free"))
             if mode == "constraint":
-                attach = "约束模式（可复现）｜数值内核已计算 Top-5：" + (
+                attach = "约束模式（可复现）｜" + rc.CHAIN_BAR + "｜数值内核已计算 Top-5：" + (
                     rec.get("constraint_desc") or "按预测相对分排序")
             else:
-                attach = "自由推理模式（不保证可复现）｜大模型在数值内核参考结果上自行推理，正文结论可能与下方内核排序不同"
+                attach = "自由推理模式（不保证可复现）｜" + rc.CHAIN_BAR + "｜大模型在数值内核参考结果上自行推理，正文结论可能与下方内核排序不同"
         meas = req.get("measure")
         if isinstance(meas, dict):
             mtxt = format_measure_fact(meas)
             if mtxt:
                 sys_msg += "\n\n" + mtxt
+        sys_msg += "\n\n" + ek.format_expert_context()
+        if ek.load_entries():
+            esum = ek.describe_parsed(expert_parsed)
+            attach += ("｜专家知识默认生效（%d 条%s）" %
+                       (len(ek.load_entries()), ("：" + esum) if esum else "，仅作背景知识"))
         msgs = fit_context([dict(role="system", content=sys_msg)] + req.get("messages", []))
         txt, timings = CLIENT.chat(msgs, max_tokens=CLIENT.max_tokens,
                                    temperature=mcfg["temperature"], timeout=300)
         order_ok = None
         facts_ok = None
+        chain_ok = None
         if rec:
             order_ok = verify_order(txt, rec)
             facts_ok = verify_numbers(txt, rec)
-            if mode == "constraint" and enforce_order and not (order_ok and facts_ok):
+            chain_ok = rc.verify_chain(txt, rec)
+            if mode == "constraint" and enforce_order and not (order_ok and facts_ok and chain_ok):
                 txt = template_reply(rec)
         rec_out = dict(rec, chat_mode=mode, reproducible=reproducible) if rec else None
         self._send(200, dict(content=txt, attach=attach, rec_out=rec_out, timings=timings,
-                             order_ok=order_ok, facts_ok=facts_ok, library=st["name"], mode=mode,
-                             reproducible=reproducible))
+                             order_ok=order_ok, facts_ok=facts_ok, chain_ok=chain_ok,
+                             chain_steps=[dict(step=s, label=l, react=r) for s, l, r in rc.STEPS],
+                             library=st["name"], mode=mode, reproducible=reproducible))
 
 
 def main():

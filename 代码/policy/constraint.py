@@ -232,14 +232,51 @@ def llm_parse(text, chat_fn):
         return rule
 
 
-def rerank(rec, parsed, profile):
-    """按结构化约束与数值上限对完整候选做确定性重排，返回 (新结果, 约束说明)。"""
+def _describe_active(p, filters=None):
+    """把一份结构化约束向量转成中文描述（用于约束说明）。"""
+    active = []
+    if p.get("edge_node"):
+        active.append("本机边缘硬件（%s / %s / %d GB 内存 / %s %d GB 显存）" %
+                      (HARDWARE.get("label", "本机"),
+                       HARDWARE.get("cpu", "").split("（")[0],
+                       HARDWARE.get("ram_gb", 0),
+                       HARDWARE.get("gpu", "").replace("NVIDIA GeForce ", ""),
+                       HARDWARE.get("vram_gb", 0)))
+    if p.get("exclude_families"):
+        active.append("排除 " + "/".join(p["exclude_families"]))
+    if p.get("prefer_families"):
+        active.append("倾向 " + "/".join(p["prefer_families"]))
+    for key, label in (("speed", "速度优先"), ("memory", "内存/硬件受限"),
+                       ("accuracy", "精度优先"), ("robustness", "稳健优先")):
+        if p.get(key) != "none":
+            active.append(label + ("（强）" if p[key] == "strict" else ""))
+    return active + list(filters or [])
+
+
+def rerank(rec, parsed, profile, expert_parsed=None):
+    """按专家默认约束 + 本轮临时约束对完整候选做确定性重排，返回 (新结果, 约束说明)。"""
     p = normalize(parsed)
     if isinstance(parsed, dict):
         for k in ("latency_limit_ms", "mem_limit_kb", "f1_min"):
             if parsed.get(k) is not None:
                 p[k] = parsed[k]
         p["edge_node"] = bool(parsed.get("edge_node", False))
+    user_p = dict(p)
+    if expert_parsed:
+        from .expert_knowledge import merge_constraints, describe_parsed
+        expert_desc = describe_parsed(expert_parsed)
+        if expert_desc:
+            p = merge_constraints(expert_parsed, p)
+        user_bits = _describe_active(user_p)
+        if user_p.get("latency_limit_ms") is not None:
+            user_bits.append("实测耗时 ≤ %.1f ms" % user_p["latency_limit_ms"])
+        if user_p.get("mem_limit_kb") is not None:
+            user_bits.append("峰值内存 ≤ %.0f MB" % (user_p["mem_limit_kb"] / 1024.0))
+        if user_p.get("f1_min") is not None:
+            user_bits.append("库内 F1 ≥ %.2f" % user_p["f1_min"])
+        user_desc = "；".join(user_bits)
+    else:
+        expert_desc, user_desc = "", ""
     prof = profile.get("models", {})
     f1_term = profile.get("f1_term", "H块均F1")
     full = rec["full_ranking"]
@@ -309,24 +346,20 @@ def rerank(rec, parsed, profile):
     scored.sort(key=lambda x: (x["over_budget"], -x["composite"]))
     top5 = [dict(rank=i + 1, **row) for i, row in enumerate(scored[:5])]
 
-    active = []
-    if p["edge_node"]:
-        active.append("本机边缘硬件（%s / %s / %d GB 内存 / %s %d GB 显存）" %
-                      (HARDWARE.get("label", "本机"),
-                       HARDWARE.get("cpu", "").split("（")[0],
-                       HARDWARE.get("ram_gb", 0),
-                       HARDWARE.get("gpu", "").replace("NVIDIA GeForce ", ""),
-                       HARDWARE.get("vram_gb", 0)))
-    if p["exclude_families"]:
-        active.append("排除 " + "/".join(p["exclude_families"]))
-    if p["prefer_families"]:
-        active.append("倾向 " + "/".join(p["prefer_families"]))
-    for key, label in (("speed", "速度优先"), ("memory", "内存/硬件受限"),
-                       ("accuracy", "精度优先"), ("robustness", "稳健优先")):
-        if p[key] != "none":
-            active.append(label + ("（强）" if p[key] == "strict" else ""))
-    active += filters
-    desc = "按 [" + "；".join(active) + "] 重排" if active else "无额外约束，按预测相对分排序"
+    extra_filters = [f for f in filters if f.startswith("前 ")]
+    if expert_desc and user_desc:
+        desc = "按 [专家知识默认约束：" + expert_desc + "] 与 [本次约束：" + user_desc + "]"
+        if extra_filters:
+            desc += "；" + "；".join(extra_filters)
+        desc += " 重排"
+    elif expert_desc:
+        desc = "按 [专家知识默认约束：" + expert_desc + "]"
+        if extra_filters:
+            desc += "；" + "；".join(extra_filters)
+        desc += " 重排"
+    else:
+        active = _describe_active(p, filters)
+        desc = "按 [" + "；".join(active) + "] 重排" if active else "无额外约束，按预测相对分排序"
 
     out = dict(rec)
     out["top5"] = top5
@@ -335,4 +368,5 @@ def rerank(rec, parsed, profile):
     out["constraint_desc"] = desc
     out["excluded"] = p["exclude_families"]
     out["hardware"] = HARDWARE.get("label", "")
+    out["expert_constraints"] = expert_parsed if expert_parsed else None
     return out, desc

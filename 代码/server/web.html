@@ -41,7 +41,7 @@ a:hover{text-decoration:underline}
 .libpick{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:3px 4px 3px 10px}
 .libpick select{max-width:250px;border:none;background:transparent;padding:4px 6px;font-size:13px;color:var(--txt);box-shadow:none}
 .libpick select:focus{box-shadow:none}
-#btnCfg{font-size:13px;padding:7px 13px}
+#btnCfg,#btnExpert{font-size:13px;padding:7px 13px}
 
 #libStrip{max-width:1120px;margin:12px auto 0;padding:0 22px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;font-size:12px;color:var(--sub);line-height:1.6}
 #libStrip>div{display:flex;align-items:center;gap:6px;min-width:0}
@@ -66,6 +66,12 @@ main{max-width:1120px;margin:10px auto 40px;padding:0 22px}
 .bar{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
 .bar input[type=text]{width:auto;min-width:200px;max-width:260px}
 .presetManage .bar input{max-width:220px}
+.expertList{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.expertItem{display:flex;gap:10px;align-items:flex-start;background:#f7f9fc;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.65}
+.expertItem .idx{color:var(--sub);font-weight:600;flex:none}
+.expertItem .txt{flex:1;white-space:pre-wrap;word-break:break-word}
+#expertText{width:100%;min-height:76px;resize:vertical}
+#expertStrip{color:var(--accent)}
 
 #log{background:#fbfcfe;border:1px solid var(--line);border-radius:16px;padding:16px 18px;min-height:0;max-height:min(420px,48vh);overflow-y:auto;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
 .msg{margin:0;display:flex;flex-direction:column}
@@ -154,6 +160,7 @@ main{max-width:1120px;margin:10px auto 40px;padding:0 22px}
     <div class="topRight">
       <span id="status" class="pill">检查服务…</span>
       <label class="libpick"><span>案例库</span><select id="libSel"></select></label>
+      <button id="btnExpert" class="ghost">专家知识</button>
       <button id="btnCfg" class="ghost">模型设置</button>
     </div>
   </div>
@@ -200,6 +207,29 @@ main{max-width:1120px;margin:10px auto 40px;padding:0 22px}
   <div class="hint" style="margin-top:10px">也可以直接在下方对话框里说「把大模型切换成 DeepSeek 的对话模型」「单次最大输出改成 1200」「把当前配置保存为预设」，系统会测试连接后生效。</div>
 </section>
 
+<section id="expertPanel" class="cfgCard">
+  <div class="cfgHead">
+    <h3>专家知识库</h3>
+    <button id="btnCloseExpert" class="ghost sm">收起</button>
+  </div>
+  <p class="hint" style="line-height:1.8">由领域专家录入工艺经验、模型选型约定与默认约束。录入后持久保存，作为内在的默认约束在每次推荐与约束重排中自动生效，无需每次重复说明；与每轮单独输入的临时约束区分，临时约束可追加更严格要求或改变倾向方法族。如需放宽专家默认限制，请修改或删除对应条目。</p>
+  <div class="cfgBlock">
+    <div class="lbl">已录入条文（<span id="expertCount">0</span> 条）</div>
+    <div id="expertList" class="expertList"></div>
+    <div class="cfgCur" id="expertSummary"></div>
+  </div>
+  <div class="cfgBlock">
+    <div class="lbl">录入新条文</div>
+    <textarea id="expertText" rows="3" placeholder="例如：本厂精馏塔工况优先使用 SFA 类方法，内存不得超过 512 MB，对传感器漂移要稳健。"></textarea>
+    <div class="bar">
+      <button id="btnExpertAdd" class="primary">录入专家知识</button>
+      <button id="btnExpertClear" class="ghost">清空全部</button>
+      <span class="hint" id="expertMsg"></span>
+    </div>
+  </div>
+  <div class="hint" style="margin-top:10px">也可以直接在下方对话框里说「以下这些是专家知识：……」录入，或说「查看专家知识」「清空专家知识」。</div>
+</section>
+
 <main>
   <div id="log"></div>
   <div class="modes">
@@ -236,7 +266,7 @@ main{max-width:1120px;margin:10px auto 40px;padding:0 22px}
       </span>
       <span id="measureMsg" class="hint"></span>
     </div>
-    <div class="helper">格式不符会自动检查并尝试修复；示例可在「测试数据/示例提示词.json」中修改。</div>
+    <div class="helper">格式不符会自动检查并尝试修复；示例可在「测试数据/示例提示词.json」中修改。<span id="expertStrip"></span></div>
   </div>
 
   <div id="buildPanel" class="card hidden">
@@ -307,7 +337,9 @@ function recCard(rec){
   box.appendChild(tb);
   const note = document.createElement('div'); note.className = 'note';
   const sim = (rec.similar_cases || []).map(s => s.case + '(' + s.similarity.toFixed(3) + (s.distance != null ? ', 距离 ' + s.distance.toFixed(2) : '') + ')').join('、');
-  note.textContent = (rec.method_note || '') + '\n参考相似案例：' + sim +
+  const shape = rec.data_shape ? ('｜维度：' + rec.data_shape.vars + ' 变量，训练段 ' + rec.data_shape.n_train + ' 点，待检测段 ' + rec.data_shape.n_test + ' 点') : '';
+  const dist = rec.nearest_distance != null ? ('｜最近邻距离 ' + rec.nearest_distance.toFixed(2)) : '';
+  note.textContent = (rec.method_note || '') + shape + dist + '\n参考相似案例：' + sim +
     (rec.excluded && rec.excluded.length ? '\n已排除：' + rec.excluded.join('、') : '') +
     (rec.advisory ? '\n提示：' + rec.advisory : '') +
     '\n耗时/内存为离线实测中位数；库均F1 为当前案例库案例的真值均值。';
@@ -560,11 +592,16 @@ async function sendRec(){
       body: JSON.stringify({messages: history, rec: currentRec || baseRec, base_rec: baseRec, file_name: fileName, mode: chatMode, measure: lastMeasure})});
     const data = await resp.json();
     if(!resp.ok) throw new Error(data.error || '请求失败');
-    addMsg('assistant', data.content, data.attach, data.rec_out || null);
+    let attach = data.attach || '';
+    if(data.rec_out && data.mode === 'constraint'){
+      attach += (data.chain_ok ? '｜思维链顺序与数字校验通过' : '｜思维链按固定 6 步模板输出');
+    }
+    addMsg('assistant', data.content, attach, data.rec_out || null);
     history.push({role: 'assistant', content: data.content});
     if(data.rec_out) currentRec = data.rec_out;
     if(data.config_changed){ await loadConfig(); await check(); }
     if(data.hardware_changed){ await loadHardware(); }
+    if(data.expert_changed){ await loadExpert(); }
   }catch(err){ addMsg('assistant', '请求失败：' + err.message); history.pop(); }
   btn.disabled = false; btn.textContent = '发送';
 }
@@ -836,6 +873,60 @@ document.getElementById('btnHw').onclick = async () => {
   btn.textContent = '检测本机设备'; btn.disabled = false;
 };
 
+/* ---------- 专家知识库 ---------- */
+const expertPanel = document.getElementById('expertPanel');
+let expertState = {entries: [], summary: ''};
+document.getElementById('btnExpert').onclick = () => {
+  expertPanel.classList.toggle('show');
+  if(expertPanel.classList.contains('show')) loadExpert();
+};
+document.getElementById('btnCloseExpert').onclick = () => expertPanel.classList.remove('show');
+async function loadExpert(){
+  try{
+    const d = await (await fetch('/api/expert')).json();
+    if(!d.ok) return;
+    expertState = d;
+    document.getElementById('expertCount').textContent = d.n_entries;
+    const list = document.getElementById('expertList'); list.innerHTML = '';
+    (d.entries || []).forEach((e, i) => {
+      const row = document.createElement('div'); row.className = 'expertItem';
+      const idx = document.createElement('span'); idx.className = 'idx'; idx.textContent = (i + 1) + '.';
+      const txt = document.createElement('span'); txt.className = 'txt'; txt.textContent = e.text;
+      const del = document.createElement('button'); del.className = 'linkBtn'; del.textContent = '删除';
+      del.onclick = () => expertAction('delete', {id: e.id});
+      row.append(idx, txt, del); list.appendChild(row);
+    });
+    if(!(d.entries || []).length){
+      const empty = document.createElement('div'); empty.className = 'hint';
+      empty.textContent = '尚未录入专家知识；当前推荐只按数值内核与每轮单独给出的约束执行。';
+      list.appendChild(empty);
+    }
+    const sum = d.summary || (d.n_entries ? '未含可量化选型条件，仅作解释背景知识' : '');
+    document.getElementById('expertSummary').textContent = sum ? ('生效的默认约束：' + sum) : '';
+    document.getElementById('expertStrip').textContent = d.n_entries
+      ? ('｜专家知识默认生效：' + d.n_entries + ' 条' + (sum ? '（' + sum + '）' : '（仅作背景知识）'))
+      : '';
+  }catch(e){}
+}
+async function expertAction(action, extra){
+  const body = Object.assign({action}, extra || {});
+  try{
+    const r = await fetch('/api/expert', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '操作失败');
+    await loadExpert();
+    document.getElementById('expertMsg').textContent = action === 'clear' ? '已清空专家知识库。' : '已更新专家知识库。';
+    if(action === 'add') document.getElementById('expertText').value = '';
+  }catch(e){ document.getElementById('expertMsg').textContent = '操作失败：' + e.message; }
+}
+document.getElementById('btnExpertAdd').onclick = () => {
+  const text = document.getElementById('expertText').value.trim();
+  if(text) expertAction('add', {text});
+};
+document.getElementById('btnExpertClear').onclick = () => {
+  if((expertState.entries || []).length && confirm('确认清空全部专家知识？清空后默认约束不再生效。')) expertAction('clear');
+};
+
 /* ---------- 状态 ---------- */
 async function check(){
   try{
@@ -849,10 +940,11 @@ refreshLibraries();
 check();
 loadExamples();
 loadHardware();
+loadExpert();
 try{ setChatMode(localStorage.getItem('chatMode') === 'free' ? 'free' : 'constraint', false); }
 catch(e){ setChatMode('constraint', false); }
 setInterval(check, 15000);
-addMsg('assistant', '系统已就绪。选择案例库后，在「案例推荐」上传待检测数据并发送需求，会给出 Top-5 候选与理由；「新建 / 扩充案例库」可用历史数据建库。右上角「模型设置」用于配置和切换大模型。');
+addMsg('assistant', '系统已就绪。选择案例库后，在「案例推荐」上传待检测数据并发送需求，会给出 Top-5 候选与理由；「新建 / 扩充案例库」可用历史数据建库。右上角「专家知识」用于录入长期生效的专家经验与默认约束，「模型设置」用于配置和切换大模型。');
 </script>
 </body>
 </html>
