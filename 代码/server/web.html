@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工业过程监测 · 模型智能推荐系统</title>
+<style>
+:root{
+  --bg:#f3f5f9;--card:#ffffff;--line:#e4e9f2;--txt:#1f2a3d;--sub:#6f7c90;--muted:#94a0b4;
+  --accent:#2557c7;--accent-dark:#1b45a5;--accent-soft:#eef4ff;--ok:#167a4a;--err:#c0392b;
+  --shadow:0 6px 20px rgba(20,40,80,.05);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.65 "Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;border:1px solid #d9e1ec;background:#fff;color:var(--txt);border-radius:9px;padding:7px 14px;transition:background .15s,border-color .15s,color .15s}
+button:hover{border-color:#b7c9e8;color:var(--accent);background:#f8faff}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;box-shadow:0 2px 6px rgba(37,87,199,.22)}
+button.primary:hover{background:var(--accent-dark);border-color:var(--accent-dark);color:#fff}
+button.ghost{background:#fff}
+button.sm{padding:4px 10px;font-size:12px}
+button:disabled{opacity:.5;cursor:default;box-shadow:none}
+input,select,textarea{font:inherit;color:var(--txt);background:#fff;border:1px solid #dbe3ee;border-radius:9px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,87,199,.10)}
+select{padding:6px 9px;font-size:13px}
+input[type=text],input[type=password],input[type=number]{width:100%;padding:7px 10px;font-size:13px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.hint{font-size:12px;color:var(--sub)}
+
+.topbar{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbarInner{max-width:1120px;margin:0 auto;padding:11px 22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:9px;white-space:nowrap}
+.brandDot{width:10px;height:10px;border-radius:3px;background:var(--accent);box-shadow:0 0 0 3px #e4ecff;flex:none}
+.brandName{font-size:15px;font-weight:700;letter-spacing:.3px}
+.brandSep{color:#c1cad8}
+.brandSub{font-size:13px;color:var(--sub);font-weight:500}
+.topRight{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ok);background:#ecf8f1;border:1px solid #d1ecd9;border-radius:999px;padding:4px 11px;white-space:nowrap;font-weight:500}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.bad{color:var(--err);background:#fdeeee;border-color:#f3cccc}
+.libpick{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:3px 4px 3px 10px}
+.libpick select{max-width:250px;border:none;background:transparent;padding:4px 6px;font-size:13px;color:var(--txt);box-shadow:none}
+.libpick select:focus{box-shadow:none}
+#btnCfg{font-size:13px;padding:7px 13px}
+
+#libStrip{max-width:1120px;margin:12px auto 0;padding:0 22px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;font-size:12px;color:var(--sub);line-height:1.6}
+#libStrip>div{display:flex;align-items:center;gap:6px;min-width:0}
+#libStrip>div::before{content:"";width:5px;height:5px;border-radius:50%;background:#a8b4c6;flex:none}
+.hwLine{margin-top:0}
+.hwLine .linkBtn{padding:0 2px;font-size:12px;color:var(--accent);border:none;background:transparent}
+
+main{max-width:1120px;margin:10px auto 40px;padding:0 22px}
+
+.cfgCard{display:none;max-width:1120px;margin:12px auto 0;background:var(--card);border:1px solid #d7e2f7;border-radius:14px;padding:16px 20px;box-shadow:var(--shadow)}
+.cfgCard.show{display:block}
+.cfgHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.cfgHead h3{margin:0;font-size:14px;font-weight:600}
+.cfgCur{font-size:12px;color:var(--sub);margin-bottom:10px;word-break:break-all}
+.cfgBlock{margin-top:12px}
+.lbl{font-size:12px;color:var(--sub);margin-bottom:7px;font-weight:500}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{padding:6px 12px;border-radius:999px;font-size:12px;background:#f7f9fc;border:1px solid var(--line)}
+.chip:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+.grid label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+.bar{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+.bar input[type=text]{width:auto;min-width:200px;max-width:260px}
+.presetManage .bar input{max-width:220px}
+
+#log{background:#fbfcfe;border:1px solid var(--line);border-radius:16px;padding:16px 18px;min-height:0;max-height:min(420px,48vh);overflow-y:auto;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
+.msg{margin:0;display:flex;flex-direction:column}
+.msg .who{font-size:11px;color:var(--muted);margin-bottom:4px;letter-spacing:.5px;font-weight:600}
+.msg .body{white-space:pre-wrap;word-break:break-word;padding:11px 14px;border-radius:13px;max-width:92%;line-height:1.68;font-size:13.5px}
+.msg.assistant .body{background:#f3f6fb;color:#24344c;border:1px solid #e7ecf4;border-top-left-radius:4px}
+.msg.user{align-items:flex-end}
+.msg.user .body{background:#eaf2ff;color:#173a73;border:1px solid #d5e2fd;border-top-right-radius:4px}
+.attach{font-size:12px;color:var(--muted);margin-top:6px;max-width:92%;line-height:1.55}
+.recCard{margin-top:10px;border:1px solid #d5e1fb;border-radius:12px;padding:12px 14px;background:#f8fbff;font-size:13px;max-width:100%}
+.recCard .rt{font-size:12.5px;font-weight:600;color:#1d4ea8;margin-bottom:4px;line-height:1.5}
+.recCard table{border-collapse:collapse;width:100%;font-size:12.5px;margin:6px 0}
+.recCard th,.recCard td{border-bottom:1px solid #e4ebf6;padding:5px 7px;text-align:left;vertical-align:top}
+.recCard th{color:#6f7c90;font-weight:600;background:#f1f6ff}
+.recCard .note{font-size:12px;color:#6f7c90;line-height:1.6;white-space:pre-wrap}
+
+.modes{display:inline-flex;gap:3px;background:#e8edf5;border-radius:11px;padding:4px;margin:16px 0 10px}
+.modes button{border:none;background:transparent;padding:7px 16px;border-radius:8px;font-size:13px;color:var(--sub);font-weight:500;box-shadow:none}
+.modes button:hover{color:var(--txt);background:rgba(255,255,255,.55)}
+.modes button.active{background:#fff;color:var(--accent);font-weight:600;box-shadow:0 1px 4px rgba(15,30,60,.10)}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:0;box-shadow:var(--shadow)}
+.card.hidden{display:none}
+.fileRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.hiddenFile{display:none}
+.fileBtn{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid #cfdcff;border-radius:10px;background:#f3f7ff;color:var(--accent);font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
+.fileBtn:hover{background:#e8f0ff;border-color:#b8ccfa}
+#fileName{font-size:12px;color:var(--sub)}
+#btnRemoveFile{padding:4px 9px;font-size:12px;color:var(--sub)}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--sub);cursor:pointer}
+.modeRow{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+.modeTop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fieldLabel{font-size:12px;color:var(--sub);font-weight:500}
+.modeSeg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#f7f9fc}
+.modeSeg button{border:0;border-radius:0;padding:6px 13px;font-size:12.5px;background:transparent;color:var(--sub);font-weight:500}
+.modeSeg button:hover{background:#eff3fa;color:var(--txt)}
+.modeSeg button.active{background:var(--accent);color:#fff}
+.modeSeg button.active.free{background:#b45309}
+#chatModeHint{font-size:12px;color:var(--muted);line-height:1.55}
+#chatModeHint.free{color:#a16207}
+#input{width:100%;margin-top:12px;min-height:92px;padding:11px 13px;border:1px solid #dbe3ee;border-radius:12px;resize:vertical;font-size:14px;line-height:1.65;background:#fff}
+#input.freeInput{border-color:#e0a43b;background:#fffaf3}
+.helper{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.5}
+#measureMsg{font-size:12px;color:var(--accent)}
+#appendTarget{max-width:200px}
+.linkBtn{border:none;background:transparent;color:var(--accent);padding:5px 6px;font-size:13px}
+.linkBtn:hover{text-decoration:underline;background:transparent}
+.exWrap{position:relative;display:inline-block}
+.exPop{display:none;position:absolute;left:0;top:100%;margin-top:6px;background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:0 10px 28px rgba(15,30,60,.14);min-width:260px;max-width:360px;z-index:30;padding:6px}
+.exPop.show{display:block}
+.exItem{display:block;width:100%;text-align:left;border:none;background:transparent;padding:8px 10px;border-radius:7px;font-size:13px;color:var(--txt)}
+.exItem:hover{background:var(--accent-soft);color:var(--accent)}
+
+.notice{background:#f7f9fc;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:12.5px;color:var(--sub);line-height:1.7;margin:0}
+.notice a{font-weight:500}
+.fieldset{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;padding-top:6px}
+.fieldset label{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--txt);margin:0;cursor:pointer}
+#progressWrap{display:none;height:8px;background:#eef1f5;border-radius:999px;margin-top:14px;overflow:hidden}
+#progressBar{height:100%;width:0;background:var(--accent);transition:width .25s}
+#buildMsg{font-size:12px;margin-top:9px;white-space:pre-wrap;color:var(--sub);line-height:1.65}
+@media (max-width:760px){
+  .topbarInner{padding:10px 14px;gap:10px}
+  .brandSub,.brandSep{display:none}
+  #libStrip{padding:0 14px;margin-top:10px}
+  main{padding:0 14px;margin-top:8px}
+  .grid{grid-template-columns:1fr}
+  .card{padding:14px}
+  #log{padding:14px;max-height:46vh}
+  .msg .body{max-width:96%;font-size:13px}
+  .bar{gap:6px}
+  .bar button{padding:7px 11px}
+  .libpick select{max-width:180px}
+}
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbarInner">
+    <div class="brand">
+      <span class="brandDot"></span>
+      <span class="brandName">工业过程监测</span>
+      <span class="brandSep">/</span>
+      <span class="brandSub">模型智能推荐系统</span>
+    </div>
+    <div class="topRight">
+      <span id="status" class="pill">检查服务…</span>
+      <label class="libpick"><span>案例库</span><select id="libSel"></select></label>
+      <button id="btnCfg" class="ghost">模型设置</button>
+    </div>
+  </div>
+</header>
+<div id="libStrip">
+  <div><span id="libInfo">正在加载案例库…</span></div>
+  <div class="hwLine"><span id="hwInfo">本机设备：加载中…</span><button id="btnHw" class="linkBtn">检测本机设备</button></div>
+</div>
+
+<section id="cfgPanel" class="cfgCard">
+  <div class="cfgHead">
+    <h3>模型设置</h3>
+    <button id="btnCloseCfg" class="ghost sm">收起</button>
+  </div>
+  <div class="cfgCur" id="cfgCurrent"></div>
+  <div class="cfgBlock">
+    <div class="lbl">预设（点击载入表单，可自行增删改）</div>
+    <div class="chips" id="presetRow"></div>
+  </div>
+  <div class="cfgBlock">
+    <div class="grid">
+      <div><label>显示名称</label><input id="cfgLabel" placeholder="例如 DeepSeek"></div>
+      <div><label>模型名</label><input id="cfgModel" placeholder="例如 deepseek-chat"></div>
+      <div><label>接口地址</label><input id="cfgBase" placeholder="https://api.deepseek.com/v1"></div>
+      <div><label>API Key（留空沿用当前密钥）</label><input id="cfgKey" type="password" placeholder="sk-..."></div>
+      <div><label>单次最大输出 tokens</label><input id="cfgMax" type="number" placeholder="900"></div>
+    </div>
+    <div class="bar">
+      <button id="btnTestCfg" class="ghost">测试连接</button>
+      <button id="btnSaveCfg" class="primary">保存并生效</button>
+      <span class="hint" id="cfgMsg"></span>
+    </div>
+  </div>
+  <div class="cfgBlock presetManage">
+    <div class="lbl">预设管理</div>
+    <div class="bar" style="margin-top:0">
+      <input id="presetName" placeholder="预设名称（如 DeepSeek 对话）">
+      <button id="btnPresetSave">把当前表单存为预设</button>
+      <span class="hint">或</span>
+      <select id="presetDelSel"></select>
+      <button id="btnPresetDel">删除选中预设</button>
+    </div>
+  </div>
+  <div class="hint" style="margin-top:10px">也可以直接在下方对话框里说「把大模型切换成 DeepSeek 比较便宜的模型」「单次最大输出改成 1200」「把当前配置保存为预设」，系统会自动测试连接并生效。</div>
+</section>
+
+<main>
+  <div id="log"></div>
+  <div class="modes">
+    <button id="modeRec" class="active">案例推荐</button>
+    <button id="modeBuild">新建 / 扩充案例库</button>
+  </div>
+
+  <div id="recPanel" class="card">
+    <div class="fileRow">
+      <label class="fileBtn" for="file">选择待检测数据（CSV / Excel）</label>
+      <input type="file" id="file" accept=".csv,.xlsx,.xls" class="hiddenFile">
+      <button id="btnRemoveFile" class="ghost sm" style="display:none">取消文件</button>
+      <span id="fileName" class="hint"></span>
+      <label class="hint chk"><input type="checkbox" id="fullFile"> 发送完整文件原文</label>
+    </div>
+    <div class="modeRow">
+      <div class="modeTop">
+        <span class="fieldLabel">回答方式</span>
+        <span class="modeSeg">
+          <button id="chatModeConstraint" class="active" type="button">约束模式 · 可复现</button>
+          <button id="chatModeFree" type="button">自由推理 · 不保证复现</button>
+        </span>
+      </div>
+      <span id="chatModeHint" class="hint"></span>
+    </div>
+    <textarea id="input" placeholder="输入需求…"></textarea>
+    <div class="bar">
+      <button class="primary" id="btnSend">发送</button>
+      <button id="btnMeasure" class="ghost" disabled title="上传带故障段标注的数据后，逐个跑完 27 个模型算真实 F1，并与预测排序对照">实测 27 模型 F1</button>
+      <button id="btnClear" class="ghost">清空对话</button>
+      <span class="exWrap">
+        <button id="btnEx" class="linkBtn">参考示例 ▾</button>
+        <span id="exPanel" class="exPop"></span>
+      </span>
+      <span id="measureMsg" class="hint"></span>
+    </div>
+    <div class="helper">格式不符会自动检查并尝试修复；示例可在「测试数据/示例提示词.json」中修改。</div>
+  </div>
+
+  <div id="buildPanel" class="card hidden">
+    <p class="notice">上传历史数据新建案例库或追加到已有库。文件含 case_id（案例名，可省）、segment（normal_train / to_detect_before_fault / to_detect_after_fault）、sample_idx（可省）和数值变量列；支持 .xlsx / .xls / .csv，多工作表可每个工作表一个案例。格式不符时会先检查并让大模型诊断、尝试自动转置或映射列名与取值，无法修复时给出问题说明和修改建议。<a href="/api/history_template">下载建库示例</a></p>
+    <div class="fileRow" style="margin-top:14px">
+      <label class="fileBtn" for="buildFile">选择历史数据文件</label>
+      <input type="file" id="buildFile" accept=".xlsx,.xlsm,.xls,.csv" class="hiddenFile">
+      <span id="buildFileLabel" class="hint"></span>
+    </div>
+    <div class="grid" style="margin-top:14px">
+      <div><label>案例库名称（新建时必填，最长 40 字）</label><input type="text" id="buildName" maxlength="40" placeholder="例如 2号产线历史库"></div>
+      <div><label>说明（可选）</label><input type="text" id="buildDesc" maxlength="200" placeholder="例如 2026 年 1-6 月历史故障批次"></div>
+      <div><label>方式</label>
+        <div class="fieldset">
+          <label><input type="radio" name="buildMode" value="new" checked>新建案例库</label>
+          <label><input type="radio" name="buildMode" value="append">追加到已有库</label>
+          <select id="appendTarget" style="display:none"></select>
+        </div>
+      </div>
+    </div>
+    <div class="bar">
+      <button class="primary" id="btnBuild">开始建库</button>
+      <button id="btnCheckFmt" class="ghost">检查格式</button>
+    </div>
+    <div id="progressWrap"><div id="progressBar"></div></div>
+    <div id="buildMsg"></div>
+  </div>
+</main>
+
+<script>
+const log = document.getElementById('log');
+const input = document.getElementById('input');
+const statusEl = document.getElementById('status');
+let mode = 'rec';
+let chatMode = 'constraint';
+let fileText = '', fileName = '', fileBytes = null, recFileBytes = null, buildFileName = '';
+let currentRec = null, baseRec = null, lastMeasure = null;
+let history = [];
+let presets = [];
+let examples = {placeholder: '', examples: []};
+
+function addMsg(who, text, attach, rec){
+  const d = document.createElement('div');
+  d.className = 'msg ' + who;
+  const w = document.createElement('div'); w.className = 'who';
+  w.textContent = who === 'user' ? '我' : '助手';
+  const b = document.createElement('div'); b.className = 'body'; b.textContent = text;
+  d.appendChild(w); d.appendChild(b);
+  if(attach){ const a = document.createElement('div'); a.className = 'attach'; a.textContent = attach; d.appendChild(a); }
+  if(rec) b.appendChild(recCard(rec));
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+  return d;
+}
+
+function recCard(rec){
+  const box = document.createElement('div'); box.className = 'recCard';
+  const t = document.createElement('div'); t.className = 'rt';
+  const libName = rec.library ? rec.library.name : '';
+  const title = rec.chat_mode === 'free' ? '数值内核参考 Top-5（自由推理模式下正文可能与此排序不同）' : 'Top-5 候选';
+  t.textContent = title + (rec.constraint_desc ? ' ｜ ' + rec.constraint_desc : '') + (libName ? ' ｜ 案例库：' + libName : '');
+  box.appendChild(t);
+  const tb = document.createElement('table');
+  tb.innerHTML = '<tr><th>排名</th><th>候选模型</th><th>族</th><th>预测相对分</th><th>实测耗时</th><th>峰值内存</th><th>库均F1</th></tr>' +
+    rec.top5.map(c => '<tr><td>' + c.rank + '</td><td>' + c.model + (c.over_budget ? ' <span style="color:#c0392b">[超预算]</span>' : '') + '</td><td>' + c.family + '</td><td>' + c.predicted.toFixed(4) + '</td><td>' +
+      (c.runtime_ms != null ? c.runtime_ms.toFixed(1) + ' ms' : '-') + '</td><td>' +
+      (c.peak_kb != null ? c.peak_kb.toFixed(0) + ' KB' : '-') + '</td><td>' +
+      (c.mean_f1_H != null ? c.mean_f1_H.toFixed(4) : '-') + '</td></tr>').join('');
+  box.appendChild(tb);
+  const note = document.createElement('div'); note.className = 'note';
+  const sim = (rec.similar_cases || []).map(s => s.case + '(' + s.similarity.toFixed(3) + (s.distance != null ? ', 距离 ' + s.distance.toFixed(2) : '') + ')').join('、');
+  note.textContent = (rec.method_note || '') + '\n参考相似案例：' + sim +
+    (rec.excluded && rec.excluded.length ? '\n已排除：' + rec.excluded.join('、') : '') +
+    (rec.advisory ? '\n提示：' + rec.advisory : '') +
+    '\n耗时/内存为离线实测中位数；库均F1 为当前案例库案例的真值均值。';
+  box.appendChild(note);
+  return box;
+}
+
+function parseCSV(txt){
+  const lines = txt.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  const head = lines[0].split(',').map(s => s.trim());
+  const segIdx = head.indexOf('segment');
+  const idxIdx = head.indexOf('sample_idx');
+  const cols = head.map((h, i) => ({h, i})).filter(o => o.i !== segIdx && o.i !== idxIdx);
+  const rows = lines.slice(1).map(l => l.split(','));
+  const groups = {};
+  rows.forEach(r => { const g = segIdx >= 0 ? r[segIdx] : 'all'; if(!groups[g]) groups[g] = []; groups[g].push(r); });
+  const segCount = Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length]));
+  function numsOf(rs, ci){ return rs.map(r => parseFloat(r[ci])).filter(v => !isNaN(v)); }
+  function stats(v){ if(!v.length) return null; const m = v.reduce((a, b) => a + b, 0) / v.length;
+    const s = Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / v.length); return {m, s}; }
+  const base = groups['normal_train'] || groups['all'] || [];
+  const after = groups['to_detect_after_fault'] || groups['to_detect_before_fault'] || [];
+  const diffs = cols.map(o => {
+    const a = stats(numsOf(base, o.i)), b = stats(numsOf(after, o.i));
+    if(!a || !b) return null;
+    return {name: o.h, i: o.i, a, b, d: Math.abs(b.m - a.m) / (a.s + 1e-6)};
+  }).filter(Boolean).sort((a, b) => b.d - a.d);
+  const top = diffs.slice(0, 10);
+  const summary = ['文件：' + fileName + '，共 ' + rows.length + ' 行、' + cols.length + ' 个传感器变量',
+                   '分段：' + JSON.stringify(segCount),
+                   '正常段与故障后段漂移最明显的 10 个变量（均值±标准差，Δ=|Δ均值|/正常段标准差）：'];
+  top.forEach(o => summary.push(o.name + ': ' + o.a.m.toFixed(2) + '±' + o.a.s.toFixed(2) + ' -> ' +
+                               o.b.m.toFixed(2) + '±' + o.b.s.toFixed(2) + ' (Δ=' + o.d.toFixed(1) + 'σ)'));
+  const keep = top.map(o => o.i);
+  const picks = [];
+  if(groups['normal_train']) picks.push(['正常段末尾 2 行', groups['normal_train'].slice(-2)]);
+  if(groups['to_detect_before_fault']) picks.push(['故障注入前 2 行', groups['to_detect_before_fault'].slice(-2)]);
+  if(groups['to_detect_after_fault']) picks.push(['故障注入后前 2 行', groups['to_detect_after_fault'].slice(0, 2)]);
+  summary.push('关键样本（仅列上述 10 个变量，保留 3 位小数）：');
+  picks.forEach(([tag, rs]) => { summary.push(tag);
+    rs.forEach(r => summary.push(keep.map(i => Number(r[i]).toFixed(3)).join(','))); });
+  return summary.join('\n');
+}
+
+function reportText(rep){
+  if(!rep) return '';
+  let t = rep.summary || '';
+  if(rep.analysis) t += '\n检查结论：' + rep.analysis;
+  if(rep.actions && rep.actions.length) t += '\n已自动处理：' + rep.actions.join('；');
+  if(rep.suggestions && rep.suggestions.length){
+    t += '\n修改建议：';
+    rep.suggestions.forEach((s, i) => { t += '\n' + (i + 1) + '. ' + s; });
+  }
+  return t;
+}
+
+/* ---------- 示例提示词（读取 测试数据/示例提示词.json，可自行编辑） ---------- */
+async function loadExamples(){
+  try{
+    const d = await (await fetch('/api/examples')).json();
+    if(d && d.ok){
+      examples = {placeholder: d.placeholder || '', examples: d.examples || []};
+      if(examples.placeholder) input.placeholder = examples.placeholder;
+      const box = document.getElementById('exPanel');
+      box.innerHTML = '';
+      examples.examples.forEach(ex => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'exItem';
+        b.textContent = ex.title || '示例';
+        b.title = ex.text || '';
+        b.onclick = (ev) => { ev.stopPropagation(); input.value = ex.text || ''; input.focus(); box.classList.remove('show'); };
+        box.appendChild(b);
+      });
+      if(!examples.examples.length) document.getElementById('btnEx').style.display = 'none';
+    }
+  }catch(e){}
+}
+const exPanel = document.getElementById('exPanel');
+document.getElementById('btnEx').onclick = (ev) => { ev.stopPropagation(); exPanel.classList.toggle('show'); };
+document.addEventListener('click', (ev) => {
+  if(exPanel.contains(ev.target) || ev.target.id === 'btnEx') return;
+  exPanel.classList.remove('show');
+});
+
+/* ---------- 推荐区 ---------- */
+function setFileName(label){
+  document.getElementById('fileName').textContent = label;
+  document.getElementById('btnRemoveFile').style.display = label ? 'inline-block' : 'none';
+  const mb = document.getElementById('btnMeasure');
+  if(mb){ mb.disabled = !label; }
+  const mm = document.getElementById('measureMsg'); if(mm) mm.textContent = '';
+}
+document.getElementById('file').addEventListener('change', e => {
+  const f = e.target.files[0]; if(!f) return;
+  fileName = f.name; currentRec = null; baseRec = null; lastMeasure = null; fileText = ''; recFileBytes = null; history = [];
+  const r = new FileReader();
+  r.onload = () => {
+    recFileBytes = r.result;
+    if(/\.csv$/i.test(f.name)){
+      try{ fileText = new TextDecoder('utf-8').decode(recFileBytes); }catch(err){ fileText = ''; }
+    }
+    setFileName('已选 ' + f.name + '（' + (f.size / 1024).toFixed(1) + ' KB）');
+  };
+  r.readAsArrayBuffer(f);
+});
+document.getElementById('btnRemoveFile').onclick = () => {
+  fileText = ''; fileName = ''; currentRec = null; baseRec = null; lastMeasure = null; recFileBytes = null; history = [];
+  document.getElementById('file').value = '';
+  setFileName('');
+};
+document.getElementById('btnClear').onclick = () => { log.innerHTML = ''; history = []; };
+
+function setMode(m){
+  mode = m;
+  document.getElementById('modeRec').classList.toggle('active', m === 'rec');
+  document.getElementById('modeBuild').classList.toggle('active', m === 'build');
+  document.getElementById('recPanel').classList.toggle('hidden', m !== 'rec');
+  document.getElementById('buildPanel').classList.toggle('hidden', m !== 'build');
+}
+document.getElementById('modeRec').onclick = () => setMode('rec');
+document.getElementById('modeBuild').onclick = () => setMode('build');
+
+const chatModeHint = document.getElementById('chatModeHint');
+function setChatMode(m, persist){
+  chatMode = m === 'free' ? 'free' : 'constraint';
+  const c = document.getElementById('chatModeConstraint');
+  const f = document.getElementById('chatModeFree');
+  c.classList.toggle('active', chatMode === 'constraint');
+  f.classList.toggle('active', chatMode === 'free');
+  f.classList.toggle('free', chatMode === 'free');
+  chatModeHint.classList.toggle('free', chatMode === 'free');
+  chatModeHint.textContent = chatMode === 'free'
+    ? '大模型在数值内核结果上自行推理，可调整排序或另给结论；每次回答可能不同，不保证复现。'
+    : '大模型只把需求转成约束（排除族、速度、内存、精度），排名与数值全部由数值内核计算并校验；同一数据与约束下推荐排名与数值可复现。';
+  input.classList.toggle('freeInput', chatMode === 'free');
+  if(persist !== false){ try{ localStorage.setItem('chatMode', chatMode); }catch(e){} }
+}
+document.getElementById('chatModeConstraint').onclick = () => setChatMode('constraint');
+document.getElementById('chatModeFree').onclick = () => setChatMode('free');
+
+function renderMeasure(m){
+  const msg = addMsg('assistant', m.summary || ('实测完成：' + m.n_models + ' 个模型。'),
+    '实测 F1 已完成；下表为全部 ' + m.n_models + ' 个模型的真实 F1 排名' + (m.comparison ? '，并标出预测排序位置' : ''));
+  const box = document.createElement('div');
+  box.style.cssText = 'margin-top:8px;max-height:320px;overflow:auto;border:1px solid #e2e5ea;border-radius:8px;white-space:normal';
+  const tb = document.createElement('table');
+  tb.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px';
+  const head = '<tr style="background:#f5f6f8"><th style="text-align:left;padding:5px 6px">实测排名</th><th style="text-align:left">模型</th><th style="text-align:left">族</th><th style="text-align:right">实测 F1</th><th style="text-align:right">预测排名</th><th style="text-align:right">预测相对分</th><th style="text-align:left">备注</th></tr>';
+  tb.innerHTML = head + (m.rows || []).map(r => {
+    let note = '';
+    if(m.comparison){ note = r.in_pred_top5 ? '预测 Top-5' : (r.pred_rank == null ? '未入预测（约束排除/无预测）' : ''); }
+    return '<tr style="border-top:1px solid #eef0f3"><td style="padding:4px 6px">' + r.rank + '</td><td>' + r.model + '</td><td>' + r.family +
+      '</td><td style="text-align:right">' + Number(r.f1).toFixed(4) + '</td><td style="text-align:right">' + (r.pred_rank == null ? '-' : r.pred_rank) +
+      '</td><td style="text-align:right">' + (r.predicted == null ? '-' : Number(r.predicted).toFixed(4)) + '</td><td>' + note + '</td></tr>';
+  }).join('');
+  box.appendChild(tb);
+  msg.appendChild(box);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function measureNow(){
+  const btn = document.getElementById('btnMeasure');
+  const msgEl = document.getElementById('measureMsg');
+  if(!(recFileBytes || fileText)){ addMsg('assistant', '请先选择待检测数据（带故障段标注）再点实测。'); return; }
+  const recNow = currentRec || baseRec;
+  const payload = {file_name: fileName};
+  if(recFileBytes) payload.data_b64 = abToB64(recFileBytes); else payload.csv_text = fileText;
+  if(recNow && !recNow.abstain) payload.rec = recNow;
+  btn.disabled = true; btn.textContent = '实测中…'; msgEl.textContent = '正在解析数据并检查故障段…';
+  try{
+    const r = await fetch('/api/measure', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '实测启动失败');
+    const jobId = d.job_id;
+    while(true){
+      await sleep(800);
+      const jr = await (await fetch('/api/library/job?id=' + encodeURIComponent(jobId))).json();
+      if(!jr.ok) throw new Error(jr.error || '任务查询失败');
+      const j = jr.job;
+      msgEl.textContent = j.message + (j.total > 0 ? '（' + j.done + '/' + j.total + '）' : '');
+      if(j.status === 'done'){
+        lastMeasure = j.result;
+        renderMeasure(j.result);
+        msgEl.textContent = '实测完成：' + j.result.n_models + ' 个模型，用时 ' + j.result.elapsed_s + ' 秒';
+        break;
+      }
+      if(j.status === 'error') throw new Error(j.error || '实测失败');
+    }
+  }catch(err){
+    msgEl.textContent = '实测失败：' + err.message;
+    addMsg('assistant', '实测失败：' + err.message);
+  }
+  btn.disabled = !(recFileBytes || fileText); btn.textContent = '实测 27 模型 F1';
+}
+document.getElementById('btnMeasure').onclick = measureNow;
+
+async function sendRec(){
+  const q = input.value.trim();
+  const hasFile = !!(recFileBytes || fileText);
+  if(!q && !hasFile) return;
+  let attach = '';
+  let userText = q || '请分析我上传的数据并推荐合适的故障检测模型。';
+  if(hasFile){
+    if(fileText){
+      if(document.getElementById('fullFile').checked){
+        const maxChars = 3500;
+        const part = fileText.slice(0, maxChars);
+        userText += '\n\n【上传文件 ' + fileName + ' 原文片段】\n' + part;
+        attach = fileText.length > maxChars
+          ? '仅发送前 ' + maxChars + ' 字符（共 ' + fileText.length + ' 字符）；请取消勾选以发送统计摘要'
+          : '已附文件原文';
+      }else{
+        userText += '\n\n【上传文件 ' + fileName + ' 的统计摘要】\n' + parseCSV(fileText);
+        attach = '已提取漂移最明显的 10 个变量与关键样本；数值推荐内核已单独计算 Top-5';
+      }
+    }else{
+      userText += '\n\n【上传文件 ' + fileName + '（Excel）】已由数值推荐内核读取并计算。';
+      attach = '已读取 Excel 数据；格式不符时会自动检查并尝试修复';
+    }
+  }
+  const btn = document.getElementById('btnSend'); btn.disabled = true; btn.textContent = '生成中…';
+  try{
+    if(hasFile && !baseRec){
+      btn.textContent = '检查格式并计算推荐…';
+      const payload = {file_name: fileName};
+      if(recFileBytes) payload.data_b64 = abToB64(recFileBytes); else payload.csv_text = fileText;
+      const rr = await fetch('/api/recommend', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)});
+      const rd = await rr.json();
+      if(!rr.ok || !rd.ok){
+        const txt = rd.format_report ? reportText(rd.format_report) : ('推荐失败：' + (rd.error || '数值计算失败'));
+        addMsg('user', q || '（仅上传文件）', '');
+        addMsg('assistant', txt);
+        history.push({role: 'user', content: userText});
+        history.push({role: 'assistant', content: txt});
+        btn.disabled = false; btn.textContent = '发送';
+        return;
+      }
+      baseRec = rd;
+      if(rd.format_report && rd.format_report.status === 'repaired'){
+        attach = (attach ? attach + '；' : '') + '已自动修复上传文件格式：' + ((rd.format_report.actions || []).join('；') || '规范化列名');
+      }
+      if(rd.data_shape.n_train < 100 || rd.data_shape.n_test < 100)
+        attach = (attach ? attach + '；' : '') + '当前为抽样片段，数值仅作示意';
+    }
+    btn.textContent = '生成中…';
+    addMsg('user', q || '（仅上传文件）', attach);
+    input.value = '';
+    history.push({role: 'user', content: userText});
+    const resp = await fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({messages: history, rec: currentRec || baseRec, base_rec: baseRec, file_name: fileName, mode: chatMode, measure: lastMeasure})});
+    const data = await resp.json();
+    if(!resp.ok) throw new Error(data.error || '请求失败');
+    addMsg('assistant', data.content, data.attach, data.rec_out || null);
+    history.push({role: 'assistant', content: data.content});
+    if(data.rec_out) currentRec = data.rec_out;
+    if(data.config_changed){ await loadConfig(); await check(); }
+    if(data.hardware_changed){ await loadHardware(); }
+  }catch(err){ addMsg('assistant', '请求失败：' + err.message); history.pop(); }
+  btn.disabled = false; btn.textContent = '发送';
+}
+document.getElementById('btnSend').onclick = sendRec;
+input.addEventListener('keydown', e => { if(e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sendRec(); });
+
+/* ---------- 案例库：切换 / 新建 ---------- */
+function updateLibInfo(l){
+  document.getElementById('libInfo').textContent =
+    '当前案例库：' + l.name + ' · ' + l.n_ref + ' 个案例' + (l.description ? ' · ' + l.description : '');
+}
+async function refreshLibraries(){
+  try{
+    const d = await (await fetch('/api/libraries')).json();
+    if(!d.ok) return;
+    const sel = document.getElementById('libSel'); sel.innerHTML = '';
+    const app = document.getElementById('appendTarget'); app.innerHTML = '';
+    let activeL = null;
+    d.libraries.forEach(l => {
+      const o = document.createElement('option');
+      o.value = l.name; o.textContent = l.name + '（' + l.n_ref + ' 例）';
+      if(l.active){ o.selected = true; activeL = l; }
+      sel.appendChild(o);
+      if(l.type !== 'builtin'){
+        const o2 = document.createElement('option'); o2.value = l.name; o2.textContent = l.name; app.appendChild(o2);
+      }
+    });
+    if(activeL) updateLibInfo(activeL);
+  }catch(e){}
+}
+document.getElementById('libSel').onchange = async (e) => {
+  const name = e.target.value;
+  try{
+    const r = await fetch('/api/library/activate', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name})});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '切换失败');
+    baseRec = null; currentRec = null; lastMeasure = null; history = [];
+    await refreshLibraries();
+    addMsg('assistant', '已切换到案例库「' + d.library.name + '」（' + d.library.n_ref + ' 个案例）。此前已计算的推荐结果已失效，下一次点「发送」会按新库重新检索。');
+  }catch(err){ addMsg('assistant', '切换案例库失败：' + err.message); await refreshLibraries(); }
+};
+
+/* ---------- 建库 ---------- */
+document.getElementById('buildFile').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if(!f){ fileBytes = null; buildFileName = ''; document.getElementById('buildFileLabel').textContent = ''; return; }
+  buildFileName = f.name;
+  document.getElementById('buildFileLabel').textContent = '已选 ' + f.name + '（' + (f.size / 1024).toFixed(1) + ' KB）';
+  const r = new FileReader();
+  r.onload = () => { fileBytes = r.result; };
+  r.readAsArrayBuffer(f);
+});
+document.querySelectorAll('input[name=buildMode]').forEach(r => {
+  r.onchange = () => {
+    const isAppend = document.querySelector('input[name=buildMode]:checked').value === 'append';
+    document.getElementById('appendTarget').style.display = isAppend ? 'inline-block' : 'none';
+    document.getElementById('buildName').disabled = isAppend;
+  };
+});
+function abToB64(buf){
+  const bytes = new Uint8Array(buf); let bin = ''; const chunk = 0x8000;
+  for(let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+function sleep(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+document.getElementById('btnBuild').onclick = async () => {
+  const msgEl = document.getElementById('buildMsg');
+  const btn = document.getElementById('btnBuild');
+  if(!fileBytes || !buildFileName){ msgEl.textContent = '请选择历史数据文件（.xlsx / .xls / .csv）'; return; }
+  const modeVal = document.querySelector('input[name=buildMode]:checked').value;
+  const name = document.getElementById('buildName').value.trim();
+  const desc = document.getElementById('buildDesc').value.trim();
+  const target = document.getElementById('appendTarget').value;
+  if(modeVal === 'new' && !name){ msgEl.textContent = '请填写案例库名称'; return; }
+  if(modeVal === 'append' && !target){ msgEl.textContent = '请选择要追加的案例库（还没有用户案例库时请先新建）'; return; }
+  btn.disabled = true; btn.textContent = '建库中…';
+  const wrap = document.getElementById('progressWrap'), bar = document.getElementById('progressBar');
+  wrap.style.display = 'block'; bar.style.width = '0%'; msgEl.textContent = '正在上传文件…';
+  let handled = false;
+  try{
+    const r = await fetch('/api/library/build', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({file_name: buildFileName, data_b64: abToB64(fileBytes), name, description: desc, mode: modeVal, target})});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '建库请求失败');
+    const jobId = d.job_id;
+    while(true){
+      await sleep(700);
+      const jr = await (await fetch('/api/library/job?id=' + encodeURIComponent(jobId))).json();
+      if(!jr.ok) throw new Error(jr.error || '任务查询失败');
+      const j = jr.job;
+      if(j.total > 0) bar.style.width = Math.min(100, Math.round(j.done / j.total * 100)) + '%';
+      msgEl.textContent = j.message + (j.total > 0 ? '（' + j.done + '/' + j.total + '）' : '');
+      if(j.status === 'done'){
+        const res = j.result;
+        await refreshLibraries();
+        baseRec = null; currentRec = null; lastMeasure = null; history = [];
+        let text = '案例库「' + res.name + '」已' + (res.mode === 'append' ? '追加完成' : '建好') + '并设为当前案例库。\n' +
+          '本次解析 ' + res.n_added + ' 个历史案例，库内共 ' + res.n_cases + ' 个案例；留一选 k=' + res.k + '，耗时 ' + res.elapsed_s + ' 秒。';
+        if(res.format_report && res.format_report.status === 'repaired'){
+          text += '\n格式自动修复：' + ((res.format_report.actions || []).join('；') || '规范化列名') +
+                  (res.format_report.analysis ? '（' + res.format_report.analysis + '）' : '');
+        }
+        const best = Object.entries(res.best_models || {}).slice(0, 5).map(([k, v]) => k + '×' + v).join('、');
+        if(best) text += '\n各历史案例最优模型分布（前 5）：' + best + '。';
+        if(res.warnings && res.warnings.length) text += '\n提示：' + res.warnings.slice(0, 3).join('；') + '。';
+        text += '\n已切到「案例推荐」：上传待检测数据 CSV 后点「发送」，就只在「' + res.name + '」里检索推荐。';
+        addMsg('assistant', text);
+        msgEl.textContent = '建库完成：' + res.name + '（' + res.n_cases + ' 个案例，k=' + res.k + '）';
+        setMode('rec');
+        break;
+      }
+      if(j.status === 'error'){
+        handled = true;
+        const txt = j.format_report ? reportText(j.format_report) : ('建库失败：' + (j.error || '未知错误'));
+        addMsg('assistant', txt);
+        msgEl.textContent = j.format_report ? ('格式检查未通过：' + (j.format_report.summary || '无法自动修复')) : ('建库失败：' + (j.error || ''));
+        break;
+      }
+    }
+  }catch(err){ if(!handled) msgEl.textContent = '建库失败：' + err.message; }
+  btn.disabled = false; btn.textContent = '开始建库';
+};
+
+document.getElementById('btnCheckFmt').onclick = async () => {
+  const msgEl = document.getElementById('buildMsg');
+  const btn = document.getElementById('btnCheckFmt');
+  if(!fileBytes || !buildFileName){ msgEl.textContent = '请先选择要检查的历史数据文件'; return; }
+  btn.disabled = true; msgEl.textContent = '正在检查格式（必要时调用大模型诊断，请稍候）…';
+  try{
+    const r = await fetch('/api/format/check', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({file_name: buildFileName, data_b64: abToB64(fileBytes)})});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '格式检查失败');
+    const label = {ok: '通过', repaired: '已自动修复', failed: '未通过'}[d.status] || d.status;
+    let t = '格式检查结果：' + label + '\n' + reportText(d.report);
+    if(d.n_cases) t += '\n可解析历史案例数：' + d.n_cases + (d.case_names && d.case_names.length ? '（' + d.case_names.join('、') + (d.n_cases > d.case_names.length ? '…' : '') + '）' : '');
+    if(d.warnings && d.warnings.length) t += '\n提示：' + d.warnings.join('；');
+    if(d.note) t += '\n' + d.note;
+    msgEl.textContent = t;
+  }catch(err){ msgEl.textContent = '格式检查失败：' + err.message; }
+  btn.disabled = false; btn.textContent = '检查格式';
+};
+
+/* ---------- 模型设置 ---------- */
+const panel = document.getElementById('cfgPanel');
+const cfgMsg = document.getElementById('cfgMsg');
+function setCfgForm(v){
+  if(v.label !== undefined) document.getElementById('cfgLabel').value = v.label || '';
+  if(v.base_url !== undefined) document.getElementById('cfgBase').value = v.base_url || '';
+  if(v.model !== undefined) document.getElementById('cfgModel').value = v.model || '';
+  if(v.max_tokens !== undefined) document.getElementById('cfgMax').value = v.max_tokens || 900;
+  if(v.api_key !== undefined) document.getElementById('cfgKey').value = v.api_key || '';
+}
+function renderPresets(){
+  const row = document.getElementById('presetRow'); row.innerHTML = '';
+  if(!presets.length){ const s = document.createElement('span'); s.className = 'hint'; s.textContent = '暂无预设，可在下方填写表单后保存为预设'; row.appendChild(s); }
+  presets.forEach(p => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
+    b.textContent = p.name;
+    b.title = p.base_url + ' ｜ ' + p.model;
+    b.onclick = () => {
+      setCfgForm({label: p.label, base_url: p.base_url, model: p.model, max_tokens: p.max_tokens, api_key: ''});
+      cfgMsg.textContent = '已载入预设「' + p.name + '」，点「保存并生效」应用。';
+    };
+    row.appendChild(b);
+  });
+  const sel = document.getElementById('presetDelSel'); sel.innerHTML = '';
+  presets.forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name; sel.appendChild(o); });
+}
+async function loadConfig(){
+  try{
+    const d = await (await fetch('/api/config')).json();
+    setCfgForm({label: d.label || '', base_url: d.base_url || '', model: d.model || '',
+                max_tokens: d.max_tokens || 900, api_key: ''});
+    presets = d.presets || [];
+    renderPresets();
+    let cur = '当前：' + (d.label || '') + ' ｜ 接口 ' + (d.base_url || '') + ' ｜ 模型 ' + (d.model || '') +
+              ' ｜ max_tokens ' + d.max_tokens + ' ｜ 密钥 ' + (d.api_key_masked || '未设置');
+    if(d.env_override && d.env_override.length) cur += '（环境变量覆盖：' + d.env_override.join(', ') + '）';
+    document.getElementById('cfgCurrent').textContent = cur;
+  }catch(e){ cfgMsg.textContent = '读取配置失败：' + e.message; }
+}
+function cfgForm(){
+  return {label: document.getElementById('cfgLabel').value.trim(),
+          base_url: document.getElementById('cfgBase').value.trim(),
+          model: document.getElementById('cfgModel').value.trim(),
+          api_key: document.getElementById('cfgKey').value.trim(),
+          max_tokens: parseInt(document.getElementById('cfgMax').value) || 900};
+}
+document.getElementById('btnCfg').onclick = () => { panel.classList.toggle('show'); if(panel.classList.contains('show')) loadConfig(); };
+document.getElementById('btnCloseCfg').onclick = () => panel.classList.remove('show');
+
+document.getElementById('btnTestCfg').onclick = async () => {
+  cfgMsg.textContent = '正在测试连接…';
+  try{
+    const r = await fetch('/api/config/test', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(cfgForm())});
+    const d = await r.json();
+    cfgMsg.textContent = d.ok ? ('连接成功（' + d.latency + ' 秒）：' + d.reply) : ('连接失败：' + d.error);
+  }catch(e){ cfgMsg.textContent = '请求失败：' + e.message; }
+};
+document.getElementById('btnSaveCfg').onclick = async () => {
+  cfgMsg.textContent = '正在保存…';
+  try{
+    const r = await fetch('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(cfgForm())});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '保存失败');
+    await loadConfig(); await check();
+    cfgMsg.textContent = '已保存并生效：' + d.label + '（' + d.model + '）｜ ' + d.test_note;
+  }catch(e){ cfgMsg.textContent = '保存失败：' + e.message; }
+};
+document.getElementById('btnPresetSave').onclick = async () => {
+  const f = cfgForm();
+  const name = (document.getElementById('presetName').value || '').trim() ||
+               (f.model ? (f.label || f.model) + '（' + f.model + '）' : '');
+  if(!name){ cfgMsg.textContent = '请填写预设名称'; return; }
+  if(!f.base_url || !f.model){ cfgMsg.textContent = '预设需要接口地址和模型名'; return; }
+  try{
+    const r = await fetch('/api/presets', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name, label: f.label || name, base_url: f.base_url, model: f.model, max_tokens: f.max_tokens})});
+    const d = await r.json();
+    if(!d.ok) throw new Error(d.error || '保存预设失败');
+    presets = d.presets || []; renderPresets();
+    document.getElementById('presetName').value = '';
+    cfgMsg.textContent = '已保存预设「' + d.preset.name + '」，点预设按钮即可载入。';
+  }catch(e){ cfgMsg.textContent = '保存预设失败：' + e.message; }
+};
+document.getElementById('btnPresetDel').onclick = async () => {
+  const name = document.getElementById('presetDelSel').value;
+  if(!name){ cfgMsg.textContent = '没有可删除的预设'; return; }
+  try{
+    const r = await fetch('/api/presets/delete', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name})});
+    const d = await r.json();
+    if(!d.ok) throw new Error(d.error || '删除预设失败');
+    presets = d.presets || []; renderPresets();
+    cfgMsg.textContent = '已删除预设「' + name + '」。';
+  }catch(e){ cfgMsg.textContent = '删除预设失败：' + e.message; }
+};
+
+/* ---------- 本机设备信息 ---------- */
+function fmtHw(h){
+  if(!h) return '本机设备：未检测';
+  const parts = [];
+  if(h.label) parts.push(h.label);
+  if(h.cpu) parts.push(h.cpu);
+  if(h.ram_gb) parts.push(h.ram_gb + ' GB 内存');
+  if(h.gpu) parts.push(h.gpu + (h.vram_gb != null ? ' ' + h.vram_gb + ' GB 显存' : ''));
+  return '本机设备：' + parts.join(' · ');
+}
+async function loadHardware(){
+  try{
+    const d = await (await fetch('/api/hardware')).json();
+    if(d.ok){ document.getElementById('hwInfo').textContent = fmtHw(d.hardware); }
+  }catch(e){}
+}
+document.getElementById('btnHw').onclick = async () => {
+  const btn = document.getElementById('btnHw'); const info = document.getElementById('hwInfo');
+  btn.disabled = true; btn.textContent = '检测中…';
+  try{
+    const r = await fetch('/api/hardware/detect', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    const d = await r.json();
+    if(!r.ok || !d.ok) throw new Error(d.error || '检测失败');
+    info.textContent = fmtHw(d.hardware);
+    addMsg('assistant', '已检测并更新本机设备信息：\n' + (d.hardware.summary_line || fmtHw(d.hardware)) +
+      '\n后续的实时/内存约束判断与需求解析会按这台机器的实际硬件计算。');
+  }catch(e){ addMsg('assistant', '设备检测失败：' + e.message); }
+  btn.textContent = '检测本机设备'; btn.disabled = false;
+};
+
+/* ---------- 状态 ---------- */
+async function check(){
+  try{
+    const r = await fetch('/api/status'); const d = await r.json();
+    if(d.ok){ statusEl.textContent = '就绪 · ' + d.backend; statusEl.className = 'pill'; }
+    else{ statusEl.textContent = '大模型不可用'; statusEl.className = 'pill bad'; }
+  }catch(e){ statusEl.textContent = '服务异常'; statusEl.className = 'pill bad'; }
+}
+
+refreshLibraries();
+check();
+loadExamples();
+loadHardware();
+try{ setChatMode(localStorage.getItem('chatMode') === 'free' ? 'free' : 'constraint', false); }
+catch(e){ setChatMode('constraint', false); }
+setInterval(check, 15000);
+addMsg('assistant', '系统已就绪。\n1. 上方选择案例库，上传待检测数据（CSV / Excel）并输入需求，发送后得到 Top-5 候选；\n2. 输入框上方可切换「约束模式 · 可复现」与「自由推理 · 不保证复现」；\n3. 上传带故障段标注的数据后，可点「实测 27 模型 F1」跑出真实排名并与预测对照；\n4. 右上角「模型设置」可切换大模型，也可直接说「把大模型切换成 DeepSeek 比较便宜的模型」。');
+</script>
+</body>
+</html>

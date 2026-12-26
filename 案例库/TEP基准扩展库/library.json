@@ -1,0 +1,20 @@
+{
+  "name": "TEP基准扩展库",
+  "description": "TEP 100 例 + 基准论文 5 类工业过程 75 例，共 175 例",
+  "type": "builtin",
+  "created_at": "2026-12-26 11:00:00",
+  "ref_blocks": [
+    "H",
+    "B"
+  ],
+  "norm_ref": {
+    "library": "TEP基础库",
+    "blocks": [
+      "H"
+    ]
+  },
+  "metric": "euclid_robust",
+  "k": 3,
+  "alpha": 0.5,
+  "f1_term": "H块均F1"
+}

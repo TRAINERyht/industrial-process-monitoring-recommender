@@ -1,0 +1,196 @@
+{
+  "n_cases": 5,
+  "h_cases": 100,
+  "note": "runtime_ms 为 5 个 H 案例 fit+score 墙钟耗时中位数；peak_kb 为 tracemalloc Python 层峰值分配；精度来自 H 100 例真值",
+  "models": {
+    "CVA1": {
+      "runtime_ms": 183.71,
+      "peak_kb": 4489.9,
+      "mean_f1_H": 0.8522,
+      "std_f1_H": 0.2528,
+      "p10_f1_H": 0.3314
+    },
+    "CVA2": {
+      "runtime_ms": 143.25,
+      "peak_kb": 6443.8,
+      "mean_f1_H": 0.9069,
+      "std_f1_H": 0.0682,
+      "p10_f1_H": 0.7708
+    },
+    "CVA3": {
+      "runtime_ms": 192.6,
+      "peak_kb": 8650.4,
+      "mean_f1_H": 0.9095,
+      "std_f1_H": 0.013,
+      "p10_f1_H": 0.8859
+    },
+    "CVA4": {
+      "runtime_ms": 308.58,
+      "peak_kb": 12484.9,
+      "mean_f1_H": 0.9061,
+      "std_f1_H": 0.0004,
+      "p10_f1_H": 0.906
+    },
+    "CVA5": {
+      "runtime_ms": 506.12,
+      "peak_kb": 16988.9,
+      "mean_f1_H": 0.9054,
+      "std_f1_H": 0.0,
+      "p10_f1_H": 0.9054
+    },
+    "LagPCA_L2_c95": {
+      "runtime_ms": 31.35,
+      "peak_kb": 4191.8,
+      "mean_f1_H": 0.8776,
+      "std_f1_H": 0.1606,
+      "p10_f1_H": 0.561
+    },
+    "LagPCA_L2_c99": {
+      "runtime_ms": 55.63,
+      "peak_kb": 4189.1,
+      "mean_f1_H": 0.8427,
+      "std_f1_H": 0.2509,
+      "p10_f1_H": 0.3438
+    },
+    "LagPCA_L4_c95": {
+      "runtime_ms": 79.83,
+      "peak_kb": 7967.4,
+      "mean_f1_H": 0.9116,
+      "std_f1_H": 0.0212,
+      "p10_f1_H": 0.8731
+    },
+    "LagPCA_L4_c99": {
+      "runtime_ms": 97.32,
+      "peak_kb": 7967.5,
+      "mean_f1_H": 0.9093,
+      "std_f1_H": 0.0476,
+      "p10_f1_H": 0.8237
+    },
+    "MCUSUM_k0.5_h5.0": {
+      "runtime_ms": 2.36,
+      "peak_kb": 1233.6,
+      "mean_f1_H": 0.871,
+      "std_f1_H": 0.2795,
+      "p10_f1_H": 0.6271
+    },
+    "PCA1": {
+      "runtime_ms": 45.19,
+      "peak_kb": 2741.2,
+      "mean_f1_H": 0.7618,
+      "std_f1_H": 0.3104,
+      "p10_f1_H": 0.2028
+    },
+    "PCA2": {
+      "runtime_ms": 43.33,
+      "peak_kb": 2471.9,
+      "mean_f1_H": 0.7717,
+      "std_f1_H": 0.298,
+      "p10_f1_H": 0.2382
+    },
+    "PCA3": {
+      "runtime_ms": 44.15,
+      "peak_kb": 2602.9,
+      "mean_f1_H": 0.7799,
+      "std_f1_H": 0.2887,
+      "p10_f1_H": 0.2741
+    },
+    "PCA4": {
+      "runtime_ms": 47.16,
+      "peak_kb": 2589.3,
+      "mean_f1_H": 0.7893,
+      "std_f1_H": 0.2794,
+      "p10_f1_H": 0.2771
+    },
+    "PCA5": {
+      "runtime_ms": 45.33,
+      "peak_kb": 2076.3,
+      "mean_f1_H": 0.7969,
+      "std_f1_H": 0.2762,
+      "p10_f1_H": 0.32
+    },
+    "RobustCov_c95": {
+      "runtime_ms": 6.55,
+      "peak_kb": 908.5,
+      "mean_f1_H": 0.789,
+      "std_f1_H": 0.2987,
+      "p10_f1_H": 0.2057
+    },
+    "RobustCov_c99": {
+      "runtime_ms": 6.24,
+      "peak_kb": 907.9,
+      "mean_f1_H": 0.7428,
+      "std_f1_H": 0.3488,
+      "p10_f1_H": 0.0926
+    },
+    "SFA1": {
+      "runtime_ms": 43.51,
+      "peak_kb": 2292.1,
+      "mean_f1_H": 0.8534,
+      "std_f1_H": 0.2563,
+      "p10_f1_H": 0.314
+    },
+    "SFA2": {
+      "runtime_ms": 45.08,
+      "peak_kb": 2369.5,
+      "mean_f1_H": 0.8589,
+      "std_f1_H": 0.2485,
+      "p10_f1_H": 0.3125
+    },
+    "SFA3": {
+      "runtime_ms": 47.07,
+      "peak_kb": 2413.0,
+      "mean_f1_H": 0.8564,
+      "std_f1_H": 0.2531,
+      "p10_f1_H": 0.3147
+    },
+    "SFA4": {
+      "runtime_ms": 45.21,
+      "peak_kb": 2353.4,
+      "mean_f1_H": 0.8551,
+      "std_f1_H": 0.2536,
+      "p10_f1_H": 0.324
+    },
+    "SFA5": {
+      "runtime_ms": 44.18,
+      "peak_kb": 2304.7,
+      "mean_f1_H": 0.8538,
+      "std_f1_H": 0.2566,
+      "p10_f1_H": 0.2971
+    },
+    "analytic_ssa1": {
+      "runtime_ms": 34.28,
+      "peak_kb": 1378.6,
+      "mean_f1_H": 0.3933,
+      "std_f1_H": 0.3269,
+      "p10_f1_H": 0.0674
+    },
+    "analytic_ssa2": {
+      "runtime_ms": 35.91,
+      "peak_kb": 1398.0,
+      "mean_f1_H": 0.5264,
+      "std_f1_H": 0.3412,
+      "p10_f1_H": 0.0673
+    },
+    "analytic_ssa3": {
+      "runtime_ms": 35.17,
+      "peak_kb": 1271.3,
+      "mean_f1_H": 0.6008,
+      "std_f1_H": 0.3536,
+      "p10_f1_H": 0.0667
+    },
+    "analytic_ssa4": {
+      "runtime_ms": 34.08,
+      "peak_kb": 1327.2,
+      "mean_f1_H": 0.6598,
+      "std_f1_H": 0.3457,
+      "p10_f1_H": 0.0755
+    },
+    "analytic_ssa5": {
+      "runtime_ms": 32.59,
+      "peak_kb": 1345.9,
+      "mean_f1_H": 0.6901,
+      "std_f1_H": 0.3408,
+      "p10_f1_H": 0.0827
+    }
+  }
+}

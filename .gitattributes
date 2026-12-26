@@ -1,0 +1,16 @@
+# 文本统一换行，避免跨平台差异
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.bat text eol=crlf
+*.csv text eol=lf
+
+# 二进制数据不参与换行转换
+*.xlsx binary
+*.xls binary
+*.png binary
+*.jpg binary
+*.pdf binary
+*.zip binary

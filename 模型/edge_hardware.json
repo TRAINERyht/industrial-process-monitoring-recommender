@@ -1,0 +1,17 @@
+{
+  "label": "Lenovo 21N5（Windows 11 家庭版）",
+  "cpu": "Intel Core i7-14650HX（16 核，24 线程，2.4 GHz）",
+  "cores": 16,
+  "threads": 24,
+  "freq_ghz": 2.4,
+  "ram_gb": 32,
+  "ram_visible_gb": 31.7,
+  "ram_free_gb": 19.6,
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "vram_gb": 8.0,
+  "igpu": "Intel UHD Graphics",
+  "note": "自动检测采集（2026-12-26 12:33:35）：整机/CPU/显卡来自系统注册表与 nvidia-smi，内存与核数来自系统 API。27 个候选模型为轻量统计/子空间方法，峰值内存 0.9–17 MB，边缘瓶颈是单样本耗时（2.4–506 ms）而非内存容量。",
+  "summary_line": "部署硬件：Lenovo 21N5（Windows 11 家庭版），Intel Core i7-14650HX（16 核，24 线程，2.4 GHz），32 GB 内存（当前可用 19.6 GB）、NVIDIA GeForce RTX 4060 Laptop GPU 8 GB 显存；27 个候选模型峰值内存 0.9–17 MB，远小于本机内存，实时性主要受单样本耗时（2.4–506 ms）约束。",
+  "source": "auto",
+  "measured_at": "2026-12-26 12:33:35"
+}

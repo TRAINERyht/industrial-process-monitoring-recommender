@@ -1,0 +1,23 @@
+[
+  {
+    "name": "DeepSeek（deepseek-chat）",
+    "label": "DeepSeek",
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
+    "max_tokens": 900
+  },
+  {
+    "name": "本地 LM Studio（gemma-4-e4b）",
+    "label": "本地 LM Studio",
+    "base_url": "http://127.0.0.1:1235/v1",
+    "model": "google/gemma-4-e4b",
+    "max_tokens": 900
+  },
+  {
+    "name": "腾讯混元（hunyuan-turbos-latest）",
+    "label": "腾讯混元",
+    "base_url": "https://api.hunyuan.cloud.tencent.com/v1",
+    "model": "hunyuan-turbos-latest",
+    "max_tokens": 900
+  }
+]
