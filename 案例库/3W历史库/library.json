@@ -1,0 +1,162 @@
+{
+  "name": "3W历史库",
+  "description": "由 历史数据建库示例.xlsx 构建的案例库",
+  "type": "user",
+  "created_at": "2026-12-27 11:32:24",
+  "source_file": "历史数据建库示例.xlsx",
+  "source_files": [
+    "历史数据建库示例.xlsx",
+    "追加数据示例.xlsx"
+  ],
+  "ref_blocks": [
+    "U"
+  ],
+  "norm_ref": {
+    "library": "TEP基础库",
+    "blocks": [
+      "H"
+    ]
+  },
+  "metric": "euclid_robust",
+  "k": 3,
+  "f1_term": "库内均F1",
+  "model_stats": {
+    "PCA1": {
+      "mean_f1": 0.9383,
+      "p10_f1": 0.9108,
+      "best_rate": 0.0
+    },
+    "PCA2": {
+      "mean_f1": 0.9446,
+      "p10_f1": 0.9108,
+      "best_rate": 0.0
+    },
+    "PCA3": {
+      "mean_f1": 0.9502,
+      "p10_f1": 0.9108,
+      "best_rate": 0.0
+    },
+    "PCA4": {
+      "mean_f1": 0.9502,
+      "p10_f1": 0.9108,
+      "best_rate": 0.0
+    },
+    "PCA5": {
+      "mean_f1": 0.9516,
+      "p10_f1": 0.92,
+      "best_rate": 0.0
+    },
+    "SFA1": {
+      "mean_f1": 0.9457,
+      "p10_f1": 0.9148,
+      "best_rate": 0.0
+    },
+    "SFA2": {
+      "mean_f1": 0.9562,
+      "p10_f1": 0.9244,
+      "best_rate": 0.0
+    },
+    "SFA3": {
+      "mean_f1": 0.9652,
+      "p10_f1": 0.9517,
+      "best_rate": 0.0
+    },
+    "SFA4": {
+      "mean_f1": 0.9687,
+      "p10_f1": 0.9514,
+      "best_rate": 0.0
+    },
+    "SFA5": {
+      "mean_f1": 0.9687,
+      "p10_f1": 0.9514,
+      "best_rate": 0.0
+    },
+    "analytic_ssa1": {
+      "mean_f1": 0.9879,
+      "p10_f1": 0.9661,
+      "best_rate": 0.5
+    },
+    "analytic_ssa2": {
+      "mean_f1": 0.9826,
+      "p10_f1": 0.9542,
+      "best_rate": 0.2143
+    },
+    "analytic_ssa3": {
+      "mean_f1": 0.9817,
+      "p10_f1": 0.9587,
+      "best_rate": 0.0
+    },
+    "analytic_ssa4": {
+      "mean_f1": 0.9687,
+      "p10_f1": 0.9514,
+      "best_rate": 0.0
+    },
+    "analytic_ssa5": {
+      "mean_f1": 0.9687,
+      "p10_f1": 0.9514,
+      "best_rate": 0.0
+    },
+    "CVA1": {
+      "mean_f1": 0.9783,
+      "p10_f1": 0.9664,
+      "best_rate": 0.0
+    },
+    "CVA2": {
+      "mean_f1": 0.9849,
+      "p10_f1": 0.9756,
+      "best_rate": 0.0714
+    },
+    "CVA3": {
+      "mean_f1": 0.9902,
+      "p10_f1": 0.9878,
+      "best_rate": 0.1429
+    },
+    "CVA4": {
+      "mean_f1": 0.9891,
+      "p10_f1": 0.9857,
+      "best_rate": 0.0714
+    },
+    "CVA5": {
+      "mean_f1": 0.9888,
+      "p10_f1": 0.9832,
+      "best_rate": 0.0
+    },
+    "LagPCA_L2_c95": {
+      "mean_f1": 0.9409,
+      "p10_f1": 0.9096,
+      "best_rate": 0.0
+    },
+    "LagPCA_L2_c99": {
+      "mean_f1": 0.9589,
+      "p10_f1": 0.9214,
+      "best_rate": 0.0
+    },
+    "LagPCA_L4_c95": {
+      "mean_f1": 0.9431,
+      "p10_f1": 0.9106,
+      "best_rate": 0.0
+    },
+    "LagPCA_L4_c99": {
+      "mean_f1": 0.9558,
+      "p10_f1": 0.9134,
+      "best_rate": 0.0
+    },
+    "RobustCov_c95": {
+      "mean_f1": 0.9513,
+      "p10_f1": 0.9102,
+      "best_rate": 0.0
+    },
+    "RobustCov_c99": {
+      "mean_f1": 0.9572,
+      "p10_f1": 0.9108,
+      "best_rate": 0.0
+    },
+    "MCUSUM_k0.5_h5.0": {
+      "mean_f1": 0.9358,
+      "p10_f1": 0.9217,
+      "best_rate": 0.0
+    }
+  },
+  "updated_at": "2026-12-27 11:32:46",
+  "agg": "rank"
+}

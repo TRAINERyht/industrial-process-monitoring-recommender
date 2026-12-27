@@ -153,7 +153,7 @@ def build_library(name, description, data, filename, mode="new", target=None, pr
                    type="user", created_at=time.strftime("%Y-%m-%d %H:%M:%S"),
                    source_file=filename, source_files=[filename],
                    ref_blocks=["U"], norm_ref=dict(NORM_REF), metric="euclid_robust",
-                   k=3, f1_term="库内均F1")
+                   k=3, agg="rank", f1_term="库内均F1")
 
     models = list(CANON)
     cfg["model_stats"] = model_stats_of(Y, models)

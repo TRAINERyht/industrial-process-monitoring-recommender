@@ -220,7 +220,12 @@ def model_stats_of(Y, models):
 
 
 def tune_k(lib):
-    """在库内案例上做留一，选择对库内历史案例最优的 k。"""
+    """在库内案例上做留一，按排序质量（Top-5 命中 + Spearman ρ）选择 k。
+
+    只用「预测第 1 名的 F1 均值」会偏向大 k（大 k 趋于库均最优模型），
+    高分段的 F1 又高度压缩，导致排序命中反而下降；小库限制 k≤5 避免稀释同工况。
+    """
+    from scipy.stats import spearmanr
     n = len(lib["ids"])
     if n <= 2:
         return 1
@@ -232,18 +237,26 @@ def tune_k(lib):
     nref = len(ref_idx)
     if nref == n:
         np.fill_diagonal(S, -1.0)
-    best_k, best_v = 1, -1.0
-    for k in (1, 3, 5, 7, 10):
+    cands = (1, 3, 5) if n < 30 else (1, 3, 5, 7, 10, 12)
+    best_k, best_v = 1, -1e9
+    for k in cands:
         if k >= nref:
             continue
-        top1 = []
+        scores = []
         for i in range(n):
             top = np.argsort(-S[i])[:k]
             w = S[i, top] ** 2 + 1e-9
             rel = rec._case_targets(Lm[top])
             score = (rel * w[:, None]).sum(axis=0) / w.sum()
-            top1.append(Lm[i, int(np.argmax(score))])
-        v = float(np.mean(top1))
+            scores.append(score)
+        vals = []
+        for i in range(n):
+            pred = np.argsort(-np.asarray(scores[i]))
+            act = np.argsort(-Lm[i])
+            hit5 = len(set(pred[:5]) & set(act[:5])) / 5.0
+            rho = spearmanr(pred, act).statistic
+            vals.append(hit5 + (0.0 if not np.isfinite(rho) else float(rho)))
+        v = float(np.mean(vals))
         if v > best_v + 1e-12:
             best_k, best_v = k, v
     return best_k
