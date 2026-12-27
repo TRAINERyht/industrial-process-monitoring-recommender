@@ -146,7 +146,8 @@ def make_recommender(lib):
                           fit_idx=ref_idx, metric=cfg.get("metric", "euclid_robust"),
                           norm_X=norm_reference(lib),
                           warn_distance=cfg.get("warn_distance"),
-                          reject_distance=cfg.get("reject_distance"))
+                          reject_distance=cfg.get("reject_distance"),
+                          agg=cfg.get("agg", "rel"))
     return rec, ref_idx
 
 
@@ -239,7 +240,7 @@ def tune_k(lib):
         for i in range(n):
             top = np.argsort(-S[i])[:k]
             w = S[i, top] ** 2 + 1e-9
-            rel = Lm[top] / np.maximum(Lm[top].max(axis=1, keepdims=True), 1e-9)
+            rel = rec._case_targets(Lm[top])
             score = (rel * w[:, None]).sum(axis=0) / w.sum()
             top1.append(Lm[i, int(np.argmax(score))])
         v = float(np.mean(top1))
@@ -255,21 +256,26 @@ def build_method_note(lib):
     ref_blocks = cfg.get("ref_blocks", ["U"])
     n_ref = int(np.isin(lib["blocks"], ref_blocks).sum())
     f1_term = cfg.get("f1_term", "H块均F1")
+    agg = cfg.get("agg", "rel")
+    agg_desc = ("按各案例内的模型名次分加权聚合（消除高分段的微小绝对差）" if agg == "rank"
+                else "按相似度平方加权聚合其真实 F1")
+    exact_desc = ("若特征与库内已有案例几乎一致，直接复用该案例的历史 F1 排序；否则"
+                  if cfg.get("type") == "builtin" else "")
     if cfg.get("type") == "builtin":
         if name == "TEP基础库":
-            return ("计算方法：把上传数据提取为 39 维过程特征 → 与案例库「%s」中 %d 个"
-                    "历史工况（TEP H 块）计算相似度 → 取最相似的 %d 个案例，按相似度平方"
-                    "加权聚合其真实 F1 → 得到 27 个候选模型的「预测相对分」（0~1，越接近 1 "
-                    "表示预测表现越好；它是相对表现估计，不是该模型在这段数据上的真实 F1）。"
-                    % (name, n_ref, k))
-        return ("计算方法：把上传数据提取为 39 维过程特征（相似度剔除 4 个规模类维度，"
+            return ("计算方法：%s把上传数据提取为 39 维过程特征 → 与案例库「%s」中 %d 个"
+                    "历史工况（TEP H 块）计算相似度 → 取最相似的 %d 个案例，%s → 得到 27 个"
+                    "候选模型的「预测相对分」（0~1，越接近 1 表示预测表现越好；它是相对表现估计，"
+                    "不是该模型在这段数据上的真实 F1）。"
+                    % (exact_desc, name, n_ref, k, agg_desc))
+        return ("计算方法：%s把上传数据提取为 39 维过程特征（相似度剔除 4 个规模类维度，"
                 "固定以 TEP H 块为归一化基准）→ 与案例库「%s」中 %d 个历史工况"
                 "（TEP H 块 100 例 + 基准论文 5 类过程 75 例）计算相似度 → 取最相似的 %d 个案例，"
-                "按相似度平方加权聚合其真实 F1 → 得到 27 个候选模型的「预测相对分」"
-                "（0~1，越接近 1 表示预测表现越好；它是相对表现估计，不是该模型在这段数据上的真实 F1）。"
-                % (name, n_ref, k))
+                "%s → 得到 27 个候选模型的「预测相对分」（0~1，越接近 1 表示预测表现越好；"
+                "它是相对表现估计，不是该模型在这段数据上的真实 F1）。"
+                % (exact_desc, name, n_ref, k, agg_desc))
     return ("计算方法：把上传数据提取为 39 维过程特征（与建库同口径，相似度固定以 TEP H 100 例为"
             "归一化基准）→ 在新建案例库「%s」的 %d 个历史案例中计算相似度 → 取最相似的 %d 个案例，"
-            "按相似度平方加权聚合其真实 F1 → 得到 27 个候选模型的「预测相对分」（0~1，用于排序；"
+            "%s → 得到 27 个候选模型的「预测相对分」（0~1，用于排序；"
             "不是该模型在这段数据上的真实 F1）。%s 为该库 %d 个历史案例的真值均值。"
-            % (name, n_ref, k, f1_term, len(lib["ids"])))
+            % (name, n_ref, k, agg_desc, f1_term, len(lib["ids"])))

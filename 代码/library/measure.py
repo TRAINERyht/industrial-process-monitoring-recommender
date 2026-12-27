@@ -46,11 +46,16 @@ def _compare(res, rec):
             pred_rank[nm] = i
             pred_score[nm] = float(c.get("predicted", 0.0))
     pred_top5 = [c["model"] for c in (rec.get("top5") or []) if c.get("model") in actual_by]
+    pred_top10 = [c["model"] for c in (rec.get("top10") or rec.get("top5") or [])
+                  if c.get("model") in actual_by]
+    pred_bottom5 = [c["model"] for c in pred_rows[-5:] if c.get("model") in actual_by]
     for r in rows:
         nm = r["model"]
         r["pred_rank"] = pred_rank.get(nm)
         r["predicted"] = round(pred_score[nm], 4) if nm in pred_score else None
         r["in_pred_top5"] = nm in pred_top5
+        r["in_pred_top10"] = nm in pred_top10
+        r["in_pred_excluded"] = nm in pred_bottom5
 
     common = [m for m in actual_by if m in pred_score]
     rho = None
@@ -70,11 +75,19 @@ def _compare(res, rec):
     top5_best_rel = (round(max(float(raw.get(m, 0.0)) for m in top5_present) / actual_best, 4)
                      if top5_present else None)
     act_top5 = [r["model"] for r in res["actual_top5"]]
+    act_top10 = [r["model"] for r in rows[:10]]
+    act_bottom5 = [r["model"] for r in rows[-5:]]
     overlap = [m for m in pred_top5 if m in set(act_top5)]
+    overlap10 = [m for m in pred_top10 if m in set(act_top10)]
+    excl_hit = [m for m in pred_bottom5 if m in set(act_bottom5)]
     excluded = [m for m in actual_by if m not in pred_score]
     return dict(
         predicted_top5=pred_top5, actual_top5=act_top5,
         overlap5=overlap, overlap_count=len(overlap),
+        predicted_top10=pred_top10, actual_top10=act_top10,
+        overlap10=overlap10, overlap10_count=len(overlap10),
+        predicted_excluded=pred_bottom5, actual_excluded=act_bottom5,
+        excluded_hit=excl_hit, excluded_hit_count=len(excl_hit),
         spearman=round(rho, 4) if rho is not None else None,
         predicted_top1=top1, predicted_top1_actual_rank=top1_rank,
         predicted_top1_actual_f1=round(top1_f1, 4) if top1_f1 is not None else None,
@@ -98,6 +111,12 @@ def _summary(res):
         lines.append("预测 Top-5：%s；与实测 Top-5 重合 %d/5%s。" % (
             "、".join(comp["predicted_top5"]) or "（无）", comp["overlap_count"],
             "（" + "、".join(comp["overlap5"]) + "）" if comp["overlap5"] else ""))
+        lines.append("预测 Top-10：%s；与实测 Top-10 重合 %d/10%s。" % (
+            "、".join(comp["predicted_top10"]) or "（无）", comp["overlap10_count"],
+            "（" + "、".join(comp["overlap10"]) + "）" if comp["overlap10"] else ""))
+        lines.append("预测排除（排序末 5 名）：%s；其中 %d/5 落在实测末 5 名%s。" % (
+            "、".join(comp["predicted_excluded"]) or "（无）", comp["excluded_hit_count"],
+            "（" + "、".join(comp["excluded_hit"]) + "）" if comp["excluded_hit"] else ""))
         if comp.get("predicted_top1_actual_rank") is not None:
             lines.append("预测第 1 名 %s 的实测排名为第 %d（实测 F1 %.4f，为实测最优的 %.1f%%）；"
                          "预测 Top-5 中最高实测 F1 为实测最优的 %s；预测相对分与实测 F1 的 Spearman ρ = %s。" %
@@ -110,7 +129,10 @@ def _summary(res):
         if comp.get("excluded_from_prediction"):
             lines.append("当前预测排除了 %d 个模型，Spearman 只按共同 %d 个模型计算。" %
                          (len(comp["excluded_from_prediction"]), comp["n_common"]))
-        lines.append("说明：预测相对分是相似历史案例 F1 的加权结果（0~1，用于排序），实测 F1 是本数据故障段上的逐点 F1，两者不是同一量。")
+        if (res.get("match") or {}).get("type") == "exact":
+            lines.append("推荐已精确命中库内已入库案例「%s」（特征距离 %.4f），直接复用其历史 F1 排序。" %
+                         (res["match"].get("case", ""), res["match"].get("distance", 0.0)))
+        lines.append("说明：预测相对分是相似历史案例 F1 或案例内名次分的加权结果（0~1，用于排序），实测 F1 是本数据故障段上的逐点 F1，两者不是同一量。")
     elif res.get("prediction_abstain"):
         lines.append("当前案例库「%s」中无相似案例，推荐已按拒答阈值终止，故本次只给出实测排序；"
                      "如需预测与实测对照，请先用同工艺历史数据建库并获取推荐结果，再对同一文件实测。" %
@@ -159,7 +181,8 @@ def run_measurement(payload, llm_chat=None, progress=None):
     order = {nm: i for i, nm in enumerate(names)}
     ranked = sorted(names, key=lambda nm: (-raw_scores[nm], order[nm]))
     rows = [dict(rank=i + 1, model=nm, family=family_of(nm), f1=round(float(raw_scores[nm]), 4),
-                 pred_rank=None, predicted=None, in_pred_top5=False)
+                 pred_rank=None, predicted=None, in_pred_top5=False,
+                 in_pred_top10=False, in_pred_excluded=False)
             for i, nm in enumerate(ranked)]
     res = dict(ok=True, file=payload.get("file_name") or "上传数据.csv",
                rows=rows, actual_top5=rows[:5], best=rows[0], best_f1=rows[0]["f1"],
@@ -174,6 +197,7 @@ def run_measurement(payload, llm_chat=None, progress=None):
     rec = payload.get("rec")
     res["prediction_abstain"] = bool(isinstance(rec, dict) and rec.get("abstain"))
     res["prediction_library"] = ((rec.get("library") or {}).get("name", "") if isinstance(rec, dict) else "")
+    res["match"] = (rec.get("match") if isinstance(rec, dict) else None)
     res["comparison"] = _compare(res, rec) if isinstance(rec, dict) else None
     res["summary"] = _summary(res)
     res.pop("raw_scores", None)

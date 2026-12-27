@@ -60,12 +60,16 @@ def chain_steps_fact(rec):
         "2. 过程特征提取（Think·数据轮）：已计算 39 维过程特征（基础统计、分布形态、动态与相关特征）；"
         "相似度计算剔除 4 个规模类维度，固定以 TEP H 块为归一化基准。",
         "3. 相似案例匹配（Act·数据轮）：案例库「%s」（参考 %s 个历史案例，k=%s，metric=%s）；%s；"
-        "最相似案例：%s；支持状态：%s。" % (
+        "最相似案例：%s；支持状态：%s%s。" % (
             lib.get("name", ""), lib.get("n_ref", ""), lib.get("k", ""), lib.get("metric", ""),
-            dist_txt, sim_txt, rec.get("support_status", "ok")),
-        "4. 预测相对分计算（Act·数据轮）：按最相似 %s 个案例的真实 %s 相似度平方加权，得到 27 个候选的"
+            dist_txt, sim_txt, rec.get("support_status", "ok"),
+            ("；精确命中已入库案例「%s」，直接复用其 F1 排序" % (rec.get("match") or {}).get("case", "")
+             if (rec.get("match") or {}).get("type") == "exact" else "")),
+        "4. 预测相对分计算（Act·数据轮）：%s，得到 27 个候选的"
         "预测相对分（不是该数据上的真实 F1）；当前排序下前 5 名：%s。" % (
-            lib.get("k", 3), f1_term, pred_txt),
+            ("命中同案例，按该案例历史 F1 相对值排序" if (rec.get("match") or {}).get("type") == "exact"
+             else "按最相似 %s 个案例的真实 %s 相似度平方加权" % (lib.get("k", 3), f1_term),
+            pred_txt)),
         "5. 知识约束重排（Reason·知识轮）：先应用专家知识默认约束（内在默认、长期生效），再应用本轮临时约束；"
         "当前排序依据：%s。数据特征锁定候选范围，专家知识与本轮约束决定最终取舍与权衡。" % (
             rec.get("constraint_desc") or "无额外约束，按预测相对分排序"),
@@ -86,9 +90,14 @@ def template_chain_reply(rec):
     lines = [
         "1. 感知与维度核验：%s，%s。" % (rec.get("file", "上传文件"), _shape_text(rec)),
         "2. 过程特征提取：已提取 39 维过程特征（基础统计、分布形态、动态与相关特征）。",
-        "3. 相似案例匹配：在案例库「%s」检索，最近邻距离 %.2f，最相似案例为 %s。" % (
-            lib.get("name", ""), rec.get("nearest_distance") or 0.0, sim_txt),
-        "4. 预测相对分计算：按相似案例真实 %s 加权估计 27 个候选的预测相对分（非该数据真实 F1）。" % f1_term,
+        "3. 相似案例匹配：在案例库「%s」检索，最近邻距离 %.2f，最相似案例为 %s%s。" % (
+            lib.get("name", ""), rec.get("nearest_distance") or 0.0, sim_txt,
+            ("；精确命中已入库案例「%s」" % (rec.get("match") or {}).get("case", "")
+             if (rec.get("match") or {}).get("type") == "exact" else "")),
+        "4. 预测相对分计算：%s，得到 27 个候选的预测相对分（非该数据真实 F1）。" % (
+            "命中同案例，直接复用其历史 %s 排序" % f1_term
+            if (rec.get("match") or {}).get("type") == "exact"
+            else "按相似案例真实 %s 加权估计" % f1_term),
         "5. 知识约束重排：" + (rec.get("constraint_desc") or "无额外约束，按预测相对分排序") +
         "，最终 Top-5 候选如下：",
     ]

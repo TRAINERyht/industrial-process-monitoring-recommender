@@ -345,6 +345,7 @@ def rerank(rec, parsed, profile, expert_parsed=None):
         scored.append(row)
     scored.sort(key=lambda x: (x["over_budget"], -x["composite"]))
     top5 = [dict(rank=i + 1, **row) for i, row in enumerate(scored[:5])]
+    top10 = [dict(rank=i + 1, **row) for i, row in enumerate(scored[:10])]
 
     extra_filters = [f for f in filters if f.startswith("前 ")]
     if expert_desc and user_desc:
@@ -363,6 +364,7 @@ def rerank(rec, parsed, profile, expert_parsed=None):
 
     out = dict(rec)
     out["top5"] = top5
+    out["top10"] = top10
     out["full_ranking"] = scored
     out["constraints"] = p
     out["constraint_desc"] = desc

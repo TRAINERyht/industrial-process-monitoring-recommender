@@ -8,6 +8,7 @@
   ],
   "norm_ref": null,
   "metric": "euclid",
-  "k": 3,
+  "k": 12,
+  "agg": "rank",
   "f1_term": "H块均F1"
 }

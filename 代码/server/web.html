@@ -325,12 +325,13 @@ function recCard(rec){
   const box = document.createElement('div'); box.className = 'recCard';
   const t = document.createElement('div'); t.className = 'rt';
   const libName = rec.library ? rec.library.name : '';
-  const title = rec.chat_mode === 'free' ? '数值内核参考 Top-5（自由推理模式下正文可能与此排序不同）' : 'Top-5 候选';
+  const rows = rec.top10 || rec.top5 || [];
+  const title = rec.chat_mode === 'free' ? '数值内核参考 Top-10（自由推理模式下正文可能与此排序不同）' : 'Top-10 候选';
   t.textContent = title + (rec.constraint_desc ? ' ｜ ' + rec.constraint_desc : '') + (libName ? ' ｜ 案例库：' + libName : '');
   box.appendChild(t);
   const tb = document.createElement('table');
   tb.innerHTML = '<tr><th>排名</th><th>候选模型</th><th>族</th><th>预测相对分</th><th>实测耗时</th><th>峰值内存</th><th>库均F1</th></tr>' +
-    rec.top5.map(c => '<tr><td>' + c.rank + '</td><td>' + c.model + (c.over_budget ? ' <span style="color:#c0392b">[超预算]</span>' : '') + '</td><td>' + c.family + '</td><td>' + c.predicted.toFixed(4) + '</td><td>' +
+    rows.map(c => '<tr><td>' + c.rank + '</td><td>' + c.model + (c.over_budget ? ' <span style="color:#c0392b">[超预算]</span>' : '') + '</td><td>' + c.family + '</td><td>' + c.predicted.toFixed(4) + '</td><td>' +
       (c.runtime_ms != null ? c.runtime_ms.toFixed(1) + ' ms' : '-') + '</td><td>' +
       (c.peak_kb != null ? c.peak_kb.toFixed(0) + ' KB' : '-') + '</td><td>' +
       (c.mean_f1_H != null ? c.mean_f1_H.toFixed(4) : '-') + '</td></tr>').join('');
@@ -339,7 +340,9 @@ function recCard(rec){
   const sim = (rec.similar_cases || []).map(s => s.case + '(' + s.similarity.toFixed(3) + (s.distance != null ? ', 距离 ' + s.distance.toFixed(2) : '') + ')').join('、');
   const shape = rec.data_shape ? ('｜维度：' + rec.data_shape.vars + ' 变量，训练段 ' + rec.data_shape.n_train + ' 点，待检测段 ' + rec.data_shape.n_test + ' 点') : '';
   const dist = rec.nearest_distance != null ? ('｜最近邻距离 ' + rec.nearest_distance.toFixed(2)) : '';
-  note.textContent = (rec.method_note || '') + shape + dist + '\n参考相似案例：' + sim +
+  note.textContent = (rec.method_note || '') + shape + dist +
+    ((rec.match && rec.match.type === 'exact') ? '\n精确命中已入库案例：' + rec.match.case + '（距离 ' + Number(rec.match.distance).toFixed(4) + '），直接复用其 F1 排序' : '') +
+    '\n参考相似案例：' + sim +
     (rec.excluded && rec.excluded.length ? '\n已排除：' + rec.excluded.join('、') : '') +
     (rec.advisory ? '\n提示：' + rec.advisory : '') +
     '\n耗时/内存为离线实测中位数；库均F1 为当前案例库案例的真值均值。';
@@ -489,7 +492,10 @@ function renderMeasure(m){
   const head = '<tr style="background:#f5f6f8"><th style="text-align:left;padding:5px 6px">实测排名</th><th style="text-align:left">模型</th><th style="text-align:left">族</th><th style="text-align:right">实测 F1</th><th style="text-align:right">预测排名</th><th style="text-align:right">预测相对分</th><th style="text-align:left">备注</th></tr>';
   tb.innerHTML = head + (m.rows || []).map(r => {
     let note = '';
-    if(m.comparison){ note = r.in_pred_top5 ? '预测 Top-5' : (r.pred_rank == null ? '未入预测（约束排除/无预测）' : ''); }
+    if(m.comparison){
+      note = r.in_pred_top5 ? '预测 Top-5 / Top-10' : (r.in_pred_top10 ? '预测 Top-10'
+        : (r.in_pred_excluded ? '预测排除（末5）' : (r.pred_rank == null ? '未入预测（约束排除/无预测）' : '')));
+    }
     return '<tr style="border-top:1px solid #eef0f3"><td style="padding:4px 6px">' + r.rank + '</td><td>' + r.model + '</td><td>' + r.family +
       '</td><td style="text-align:right">' + Number(r.f1).toFixed(4) + '</td><td style="text-align:right">' + (r.pred_rank == null ? '-' : r.pred_rank) +
       '</td><td style="text-align:right">' + (r.predicted == null ? '-' : Number(r.predicted).toFixed(4)) + '</td><td>' + note + '</td></tr>';

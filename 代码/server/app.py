@@ -23,10 +23,10 @@ from 代码.config import (PORT, WEB_UI, HISTORY_EXAMPLE, EXAMPLES_FILE, LLM_CON
 from 代码.library.store import (load_library, make_recommender, effective_profile,  # noqa: E402
                               build_method_note, get_active_name, set_active,
                               all_library_summaries, list_library_names, safe_library_name)
-from 代码.library.recommender import TOPK  # noqa: E402
+from 代码.library.recommender import TOPK, TOP10  # noqa: E402
 from 代码.library.ingest import parse_query_csv  # noqa: E402
 from 代码.library.repair import prepare_history, prepare_query, prepare_query_bytes, FormatError  # noqa: E402
-from 代码.library.builder import build_library  # noqa: E402
+from 代码.library.builder import build_library, _prepare_arrays, _cap_case  # noqa: E402
 from 代码.library.measure import run_measurement  # noqa: E402
 from 代码.features.multi_view import multi_view_features  # noqa: E402
 from 代码.policy.constraint import llm_parse, need_parse, normalize, rerank  # noqa: E402
@@ -231,8 +231,11 @@ def compute_recommendation(csv_text=None, file_name="上传文件", data_b64=Non
     if st.get("lib", {}).get("cfg", {}).get("type") == "user" and st["n_ref"] < 10:
         advisory = ("当前案例库只有 %d 个历史案例，参考样本偏少，推荐结果波动可能较大，"
                     "建议补充更多同工况历史案例。" % st["n_ref"])
-    v, _ = multi_view_features(tr, te)
-    raw = st["rec"].recommend_one(v, topk=TOPK)
+    trp, tep, s_cap, e_cap = _cap_case(*_prepare_arrays(tr, te),
+                                       int(meta["fault_start"]) if meta.get("fault_start") is not None else 0,
+                                       int(meta["fault_end"]) if meta.get("fault_end") is not None else len(te))
+    v, _ = multi_view_features(trp, tep)
+    raw = st["rec"].recommend_one(v, topk=TOP10)
     prof = st["profile"].get("models", {})
     support = raw.get("support_status", "ok")
     nd = raw.get("nearest_distance")
@@ -250,7 +253,7 @@ def compute_recommendation(csv_text=None, file_name="上传文件", data_b64=Non
         rec = dict(
             ok=True, abstain=True, file=file_name, data_shape=meta,
             method_note=st["method_note"],
-            top5=[], full_ranking=[], similar_cases=raw["similar_cases"],
+            top5=[], top10=[], full_ranking=[], similar_cases=raw["similar_cases"],
             excluded=[], constraint_desc="", library=libinfo, f1_term=st["f1_term"],
             format_report=fr, advisory="", nearest_distance=nd, support_status="none",
             warn_distance=wd, reject_distance=rj, low_confidence=False,
@@ -267,15 +270,19 @@ def compute_recommendation(csv_text=None, file_name="上传文件", data_b64=Non
     out = dict(
         ok=True, abstain=False, file=file_name, data_shape=meta,
         method_note=st["method_note"],
-        top5=[with_profile(c) for c in raw["top_candidates"]],
+        top5=[with_profile(c) for c in raw["top_candidates"][:TOPK]],
+        top10=[with_profile(c) for c in raw["top_candidates"]],
         full_ranking=[with_profile(c) for c in raw["full_ranking"]],
         similar_cases=raw["similar_cases"],
+        match=raw.get("match"),
         excluded=[], constraint_desc="", library=libinfo, f1_term=st["f1_term"],
         format_report=fr, advisory=advisory,
         nearest_distance=nd, support_status=support, warn_distance=wd, reject_distance=rj,
         low_confidence=(support == "low"),
-        brief="已提取 39 维特征，在案例库「%s」中检索最相似的 %d 个历史案例并按相似度加权汇总 F1。"
-              % (st["name"], st["k"]),
+        brief=("特征与库内已入库案例「%s」几乎一致，直接复用该案例的 27 模型 F1 排序。" %
+               raw["match"]["case"] if (raw.get("match") or {}).get("type") == "exact"
+               else "已提取 39 维特征，在案例库「%s」中检索最相似的 %d 个历史案例并按相似度加权汇总 F1。"
+               % (st["name"], st["k"])),
     )
     expert = ek.default_parsed() if ek.load_entries() else None
     if expert:
@@ -314,6 +321,9 @@ def format_rec_fact(rec, free=False):
                       "【超预算备选，不满足上述数值上限】" if c.get("over_budget") else ""))
     lines.append("相似历史案例：" + "、".join(
         "%s 相似度 %.4f" % (s["case"], s["similarity"]) for s in rec["similar_cases"]))
+    if (rec.get("match") or {}).get("type") == "exact":
+        lines.append("精确命中库内已入库案例「%s」（特征距离 %.4f），直接复用该案例的 27 模型 F1 排序。" %
+                     (rec["match"].get("case", ""), rec["match"].get("distance", 0.0)))
     if rec.get("excluded"):
         lines.append("已按用户约束排除的方法族：" + "、".join(rec["excluded"]))
     if free:
@@ -345,8 +355,12 @@ def format_measure_fact(m):
     comp = m.get("comparison")
     if comp:
         lines.append("预测 Top-5：" + "、".join(comp.get("predicted_top5") or []))
-        lines.append("与实测 Top-5 重合 %d/5；预测第 1 名实测排名 #%s；预测相对分与实测 F1 的 Spearman ρ=%s" %
-                     (comp.get("overlap_count", 0), comp.get("predicted_top1_actual_rank"),
+        lines.append("预测 Top-10：" + "、".join(comp.get("predicted_top10") or []))
+        lines.append("预测排除（末 5 名）：" + "、".join(comp.get("predicted_excluded") or []))
+        lines.append("Top-5 重合 %d/5，Top-10 重合 %d/10，预测排除末 5 名中 %d/5 落在实测末 5 名；"
+                     "预测第 1 名实测排名 #%s；预测相对分与实测 F1 的 Spearman ρ=%s" %
+                     (comp.get("overlap_count", 0), comp.get("overlap10_count", 0),
+                      comp.get("excluded_hit_count", 0), comp.get("predicted_top1_actual_rank"),
                       comp.get("spearman")))
     lines.append("引用实测数字必须以本段为准，不得改编；实测 F1 与预测相对分不是同一量，不要混说。")
     return "\n".join(lines)
