@@ -340,7 +340,7 @@ function recCard(rec){
   const sim = (rec.similar_cases || []).map(s => s.case + '(' + s.similarity.toFixed(3) + (s.distance != null ? ', 距离 ' + s.distance.toFixed(2) : '') + ')').join('、');
   const shape = rec.data_shape ? ('｜维度：' + rec.data_shape.vars + ' 变量，训练段 ' + rec.data_shape.n_train + ' 点，待检测段 ' + rec.data_shape.n_test + ' 点') : '';
   const dist = rec.nearest_distance != null ? ('｜最近邻距离 ' + rec.nearest_distance.toFixed(2)) : '';
-  note.textContent = (rec.method_note || '') + shape + dist +
+  note.textContent = (rec.file ? ('文件：' + rec.file + '｜') : '') + (rec.method_note || '') + shape + dist +
     ((rec.match && rec.match.type === 'exact') ? '\n精确命中已入库案例：' + rec.match.case + '（距离 ' + Number(rec.match.distance).toFixed(4) + '），直接复用其 F1 排序' : '') +
     '\n参考相似案例：' + sim +
     (rec.excluded && rec.excluded.length ? '\n已排除：' + rec.excluded.join('、') : '') +
@@ -547,6 +547,9 @@ async function sendRec(){
   if(!q && !hasFile) return;
   let attach = '';
   let userText = q || '请分析我上传的数据并推荐合适的故障检测模型。';
+  const userBubble = hasFile
+    ? (q ? (q + '\n（附文件：' + fileName + '）') : ('（仅上传文件：' + fileName + '）'))
+    : q;
   if(hasFile){
     if(fileText){
       if(document.getElementById('fullFile').checked){
@@ -562,7 +565,7 @@ async function sendRec(){
       }
     }else{
       userText += '\n\n【上传文件 ' + fileName + '（Excel）】已由数值推荐内核读取并计算。';
-      attach = '已读取 Excel 数据；格式不符时会自动检查并尝试修复';
+      attach = '已读取文件「' + fileName + '」；格式不符时会自动检查并尝试修复';
     }
   }
   const btn = document.getElementById('btnSend'); btn.disabled = true; btn.textContent = '生成中…';
@@ -575,8 +578,9 @@ async function sendRec(){
         body: JSON.stringify(payload)});
       const rd = await rr.json();
       if(!rr.ok || !rd.ok){
-        const txt = rd.format_report ? reportText(rd.format_report) : ('推荐失败：' + (rd.error || '数值计算失败'));
-        addMsg('user', q || '（仅上传文件）', '');
+        const txt = (hasFile ? ('文件「' + fileName + '」：\n') : '') +
+          (rd.format_report ? reportText(rd.format_report) : ('推荐失败：' + (rd.error || '数值计算失败')));
+        addMsg('user', userBubble, '');
         addMsg('assistant', txt);
         history.push({role: 'user', content: userText});
         history.push({role: 'assistant', content: txt});
@@ -591,7 +595,7 @@ async function sendRec(){
         attach = (attach ? attach + '；' : '') + '当前为抽样片段，数值仅作示意';
     }
     btn.textContent = '生成中…';
-    addMsg('user', q || '（仅上传文件）', attach);
+    addMsg('user', userBubble, attach);
     input.value = '';
     history.push({role: 'user', content: userText});
     const resp = await fetch('/api/chat', {method: 'POST', headers: {'Content-Type': 'application/json'},

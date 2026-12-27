@@ -43,7 +43,8 @@ def parse_query_csv(txt):
         raise ValueError("查询文件缺少 segment 列（应为 normal_train / to_detect_before_fault / to_detect_after_fault）")
     seg_i = head.index("segment")
     idx_i = head.index("sample_idx") if "sample_idx" in head else -1
-    vcols = [i for i, h in enumerate(head) if i not in (seg_i, idx_i)]
+    lab_i = head.index("label") if "label" in head else -1
+    vcols = [i for i, h in enumerate(head) if i not in (seg_i, idx_i, lab_i)]
     parsed = []
     for line in lines[1:]:
         r = line.split(",")
@@ -51,26 +52,29 @@ def parse_query_csv(txt):
             continue
         vals = [float(r[i]) if r[i] not in ("", "nan", "NaN") else np.nan for i in vcols]
         seg = r[seg_i].strip()
+        lab = float(r[lab_i]) if lab_i >= 0 and r[lab_i] not in ("", "nan", "NaN") else np.nan
         try:
             si = float(r[idx_i]) if idx_i >= 0 else len(parsed)
         except ValueError:
             si = len(parsed)
-        parsed.append((si, seg, vals))
+        parsed.append((si, seg, vals, lab))
     if idx_i >= 0:
         parsed.sort(key=lambda x: x[0])
     vnames = [head[i] for i in vcols]
     varr = np.asarray([x[2] for x in parsed], float) if parsed else np.empty((0, len(vcols)))
     keep, excluded = detect_uninformative_columns(vnames, varr,
-                                                  reserved=("segment", "sample_idx", "case_id"))
+                                                  reserved=("segment", "sample_idx", "case_id", "label"))
     if idx_i >= 0:
         excluded.insert(0, dict(column=head[idx_i], index=idx_i,
                                 reason="采样序号列，不参与特征提取"))
     tr_rows, te_rows, te_segs = [], [], []
-    for _, seg, vals in parsed:
+    for _, seg, vals, lab in parsed:
         v = [0.0 if not np.isfinite(vals[k]) else vals[k] for k in keep]
         if seg == "normal_train":
             tr_rows.append(v)
         else:
+            if seg == "to_detect" and np.isfinite(lab):
+                seg = "to_detect_after_fault" if lab > 0.5 else "to_detect_before_fault"
             te_rows.append(v)
             te_segs.append(seg)
     if not tr_rows or not te_rows:
@@ -101,10 +105,10 @@ def parse_query_frame(df):
     if "sample_idx" in df.columns:
         df = df.sort_values("sample_idx", kind="mergesort")
     seg = df["segment"].astype(str).str.strip()
-    vcols = [c for c in df.columns if c not in ("segment", "sample_idx", "case_id")]
+    vcols = [c for c in df.columns if c not in ("segment", "sample_idx", "case_id", "label")]
     vdf = df[vcols].apply(pd.to_numeric, errors="coerce")
     keep, excluded = detect_uninformative_columns(vcols, vdf.to_numpy(float),
-                                                  reserved=("segment", "sample_idx", "case_id"))
+                                                  reserved=("segment", "sample_idx", "case_id", "label"))
     if "sample_idx" in df.columns:
         excluded.insert(0, dict(column="sample_idx", index=-1,
                                 reason="采样序号列，不参与特征提取"))
@@ -112,13 +116,21 @@ def parse_query_frame(df):
     extra = [c for c in vcols if c not in keep and vdf[c].notna().sum() == 0]
     if len(keep) < 2:
         raise ValueError("可用变量列不足 2 列")
+    te_mask = seg != "normal_train"
+    if "label" in df.columns and (seg == "to_detect").any():
+        lab = pd.to_numeric(df.loc[te_mask, "label"], errors="coerce").to_numpy()
+        seg_te = seg.loc[te_mask].to_numpy().copy()
+        for pos in np.where(seg_te == "to_detect")[0]:
+            if np.isfinite(lab[pos]):
+                seg_te[pos] = "to_detect_after_fault" if lab[pos] > 0.5 else "to_detect_before_fault"
+        seg.loc[te_mask] = seg_te
     tr_df = vdf.loc[seg == "normal_train", keep]
-    te_df = vdf.loc[seg != "normal_train", keep]
+    te_df = vdf.loc[te_mask, keep]
     if len(tr_df) == 0 or len(te_df) == 0:
         raise ValueError("缺少 normal_train 或待检测段")
     tr = np.nan_to_num(tr_df.to_numpy(float), nan=0.0, posinf=0.0, neginf=0.0)
     te = np.nan_to_num(te_df.to_numpy(float), nan=0.0, posinf=0.0, neginf=0.0)
-    seg_te = seg.loc[seg != "normal_train"].to_numpy()
+    seg_te = seg.loc[te_mask].to_numpy()
     after = np.where(seg_te == "to_detect_after_fault")[0]
     if len(after):
         fs, fe = int(after[0]), int(after[-1]) + 1
