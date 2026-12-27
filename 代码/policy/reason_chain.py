@@ -31,7 +31,10 @@ def _shape_text(rec):
         parts.append("待检测段 %s 点" % s["n_test"])
     if s.get("fault_start") is not None and s.get("fault_end") is not None:
         parts.append("故障段 %s–%s" % (s["fault_start"], s["fault_end"]))
-    return "、".join(parts) if parts else "已按长表口径读取并核验"
+    txt = "、".join(parts) if parts else "已按长表口径读取并核验"
+    if s.get("excluded_desc"):
+        txt += "；已自动排除无关列：" + s["excluded_desc"]
+    return txt
 
 
 def chain_steps_fact(rec):

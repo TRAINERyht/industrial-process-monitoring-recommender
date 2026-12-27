@@ -15,6 +15,8 @@ import os
 import numpy as np
 import pandas as pd
 
+from .columns import detect_uninformative_columns, describe_excluded
+
 CASE_COLS = ("case_id", "caseid", "case", "案例", "案例编号", "案例名称")
 SEG_COLS = ("segment", "segment_name", "阶段", "段")
 IDX_COLS = ("sample_idx", "sample_index", "sample", "时间点", "序号")
@@ -42,42 +44,49 @@ def parse_query_csv(txt):
     seg_i = head.index("segment")
     idx_i = head.index("sample_idx") if "sample_idx" in head else -1
     vcols = [i for i, h in enumerate(head) if i not in (seg_i, idx_i)]
-    tr_rows, te_rows = [], []
-    tr_idx, te_idx, te_segs = [], [], []
+    parsed = []
     for line in lines[1:]:
         r = line.split(",")
         if len(r) < len(head):
             continue
-        vals = [float(r[i]) if r[i] not in ("", "nan", "NaN") else 0.0 for i in vcols]
+        vals = [float(r[i]) if r[i] not in ("", "nan", "NaN") else np.nan for i in vcols]
         seg = r[seg_i].strip()
         try:
-            si = float(r[idx_i]) if idx_i >= 0 else len(tr_rows) + len(te_rows)
+            si = float(r[idx_i]) if idx_i >= 0 else len(parsed)
         except ValueError:
-            si = len(tr_rows) + len(te_rows)
+            si = len(parsed)
+        parsed.append((si, seg, vals))
+    if idx_i >= 0:
+        parsed.sort(key=lambda x: x[0])
+    vnames = [head[i] for i in vcols]
+    varr = np.asarray([x[2] for x in parsed], float) if parsed else np.empty((0, len(vcols)))
+    keep, excluded = detect_uninformative_columns(vnames, varr,
+                                                  reserved=("segment", "sample_idx", "case_id"))
+    if idx_i >= 0:
+        excluded.insert(0, dict(column=head[idx_i], index=idx_i,
+                                reason="采样序号列，不参与特征提取"))
+    tr_rows, te_rows, te_segs = [], [], []
+    for _, seg, vals in parsed:
+        v = [0.0 if not np.isfinite(vals[k]) else vals[k] for k in keep]
         if seg == "normal_train":
-            tr_rows.append(vals)
-            tr_idx.append(si)
+            tr_rows.append(v)
         else:
-            te_rows.append(vals)
-            te_idx.append(si)
+            te_rows.append(v)
             te_segs.append(seg)
     if not tr_rows or not te_rows:
         raise ValueError("缺少 normal_train 或待检测段，无法提取过程特征")
-    if idx_i >= 0:
-        tr_rows = [x for _, x in sorted(zip(tr_idx, tr_rows), key=lambda t: t[0])]
-        z = sorted(zip(te_idx, te_rows, te_segs), key=lambda t: t[0])
-        te_rows = [x[1] for x in z]
-        te_segs = [x[2] for x in z]
+    if len(keep) < 2:
+        raise ValueError("可用变量列不足 2 列")
     tr = np.asarray(tr_rows, float)
     te = np.asarray(te_rows, float)
-    if tr.shape[1] != te.shape[1] or tr.shape[1] < 2:
-        raise ValueError("训练段与待检测段变量数不一致")
     after = [i for i, sg in enumerate(te_segs) if sg == "to_detect_after_fault"]
     if after:
         fs, fe = int(after[0]), int(after[-1]) + 1
     else:
         fs, fe = None, None
-    return tr, te, dict(vars=tr.shape[1], n_train=len(tr), n_test=len(te),
+    return tr, te, dict(vars=tr.shape[1], raw_vars=len(vcols),
+                        excluded_columns=excluded, excluded_desc=describe_excluded(excluded),
+                        n_train=len(tr), n_test=len(te),
                         fault_start=fs, fault_end=fe, n_after_fault=len(after))
 
 
@@ -94,7 +103,13 @@ def parse_query_frame(df):
     seg = df["segment"].astype(str).str.strip()
     vcols = [c for c in df.columns if c not in ("segment", "sample_idx", "case_id")]
     vdf = df[vcols].apply(pd.to_numeric, errors="coerce")
-    keep = [c for c in vcols if vdf[c].notna().any()]
+    keep, excluded = detect_uninformative_columns(vcols, vdf.to_numpy(float),
+                                                  reserved=("segment", "sample_idx", "case_id"))
+    if "sample_idx" in df.columns:
+        excluded.insert(0, dict(column="sample_idx", index=-1,
+                                reason="采样序号列，不参与特征提取"))
+    keep = [vcols[j] for j in keep]
+    extra = [c for c in vcols if c not in keep and vdf[c].notna().sum() == 0]
     if len(keep) < 2:
         raise ValueError("可用变量列不足 2 列")
     tr_df = vdf.loc[seg == "normal_train", keep]
@@ -109,7 +124,9 @@ def parse_query_frame(df):
         fs, fe = int(after[0]), int(after[-1]) + 1
     else:
         fs, fe = None, None
-    return tr, te, dict(vars=len(keep), n_train=len(tr), n_test=len(te),
+    return tr, te, dict(vars=len(keep), raw_vars=len(vcols),
+                        excluded_columns=excluded, excluded_desc=describe_excluded(excluded),
+                        n_train=len(tr), n_test=len(te),
                         fault_start=fs, fault_end=fe, n_after_fault=int(len(after)))
 
 
@@ -190,7 +207,11 @@ def parse_history_frames(sheets, stem="历史数据"):
             if idx_col is not None:
                 d = d.sort_values(idx_col, kind="mergesort")
             vdf = d[raw_vars].apply(pd.to_numeric, errors="coerce")
-            var_cols = [c for c in raw_vars if vdf[c].notna().any()]
+            keep_idx, excluded = detect_uninformative_columns(raw_vars, vdf.to_numpy(float),
+                                                             reserved=reserved)
+            var_cols = [raw_vars[j] for j in keep_idx]
+            if excluded and key == keys[0]:
+                warnings.append("已自动排除无关列：" + describe_excluded(excluded))
             name = key
             base, n = name, 2
             while name in seen:

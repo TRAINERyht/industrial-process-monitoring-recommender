@@ -73,6 +73,38 @@ SYSTEM_FREE = (
     "没有数值推荐结果时正常对话，不虚构推荐。回答不超过 450 字。"
 )
 
+SYSTEM_SMALLTALK = (
+    "你是面向工业过程监测的模型推荐助手，负责理解需求、解析约束、解释推荐结果和普通对话。"
+    "当前用户只是在问候、询问你的身份或能力，请自然、简短地回应，不超过 120 字；"
+    "不要输出模型排名、预测分、指标数字或思维链步骤，也不要编造上传文件的分析结论。"
+)
+
+SMALLTALK_FALLBACK = (
+    "你好，我是面向工业过程监测的模型推荐助手。可以上传待检测数据获取 Top-5 候选与固定 6 步思维链解释，"
+    "按自然语言约束或专家知识默认约束重排，并用历史数据新建或扩充案例库、实测 27 个模型的真实 F1。"
+)
+
+_SMALLTALK_EXACT = re.compile(
+    r"^(你好|您好|嗨|哈喽|hi|hello|hey|在吗|在么|你是谁|你是什么|你叫什么|"
+    r"介绍一下你自己|介绍下自己|自我介绍|你能做什么|你是干什么|"
+    r"谢谢|感谢|多谢|辛苦了|好的|嗯|ok)[！？。!?.,，~～\s]*$", re.I)
+_SMALLTALK_HINT = ("你好", "您好", "你是谁", "你叫什么", "介绍一下自己", "介绍下自己", "你能做什么", "你是干什么", "嗨")
+_BUSINESS_WORDS = ("推荐", "模型", "数据", "约束", "实测", "案例", "格式", "上传", "F1", "top",
+                   "故障", "检测", "内存", "耗时", "精度", "稳健", "专家", "知识", "硬件",
+                   "建库", "扩充", "修复", "对比", "指标", "距离", "拒答", "sfa", "pca", "cva")
+
+
+def is_smalltalk(q):
+    """纯问候、身份/能力询问或简短寒暄，不应触发文件推荐或拒答流程。"""
+    s = (q or "").strip()
+    if not s or len(s) > 40:
+        return False
+    if _SMALLTALK_EXACT.match(s):
+        return True
+    low = s.lower()
+    return any(k in s for k in _SMALLTALK_HINT) and not any(k in low for k in _BUSINESS_WORDS)
+
+
 MODES = {
     "constraint": dict(label="约束模式（可复现）", reproducible=True, temperature=0.0),
     "free": dict(label="自由推理模式（不保证可复现）", reproducible=False, temperature=0.6),
@@ -1003,6 +1035,42 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, dict(content=hw["content"], attach="已更新设备信息", rec_out=None,
                                  timings=None, order_ok=None, library=st["name"],
                                  hardware_changed=True, mode=mode, reproducible=reproducible))
+            return
+        if is_smalltalk(typed_q):
+            msgs = fit_context([dict(role="system", content=SYSTEM_SMALLTALK)] + req.get("messages", []))
+            try:
+                greeting, timings = CLIENT.chat(msgs, max_tokens=min(CLIENT.max_tokens, 160),
+                                                temperature=0.4, timeout=60)
+            except Exception:
+                greeting, timings = SMALLTALK_FALLBACK, None
+            if not rec:
+                self._send(200, dict(content=greeting.strip(), attach="普通对话",
+                                     rec_out=None, timings=timings, order_ok=None, facts_ok=None,
+                                     chain_ok=None, chain_steps=[], library=st["name"], mode=mode,
+                                     reproducible=reproducible, smalltalk=True))
+                return
+            # 同一轮：先回应问候，再接着给出当前文件的数据分析（拒答或 6 步推荐）
+            if rec.get("abstain"):
+                body = rec.get("abstain_message") or format_abstain(rec)
+                attach = "固定思维链在步骤 3 终止｜未找到相似案例，未给出推荐"
+                rec_out, chain_ok, order_ok, facts_ok = None, None, None, None
+            else:
+                body = template_reply(rec)
+                chain_ok = order_ok = facts_ok = True
+                rec_out = dict(rec, chat_mode=mode, reproducible=reproducible)
+                if mode == "constraint":
+                    attach = ("约束模式（可复现）｜" + rc.CHAIN_BAR + "｜数值内核已计算 Top-5：" +
+                              (rec.get("constraint_desc") or "按预测相对分排序") +
+                              "｜思维链顺序与数字校验通过")
+                else:
+                    attach = ("自由推理模式（不保证可复现）｜" + rc.CHAIN_BAR +
+                              "｜以下为数值内核参考结果，可继续追问自由推理结论")
+            self._send(200, dict(content=greeting.strip() + "\n\n" + body,
+                                 attach=attach, rec_out=rec_out, timings=timings,
+                                 order_ok=order_ok, facts_ok=facts_ok, chain_ok=chain_ok,
+                                 chain_steps=[dict(step=s, label=l, react=r) for s, l, r in rc.STEPS],
+                                 library=st["name"], mode=mode, reproducible=reproducible,
+                                 abstain=bool(rec.get("abstain")), smalltalk=True))
             return
         if rec and rec.get("abstain"):
             txt = rec.get("abstain_message") or format_abstain(rec)

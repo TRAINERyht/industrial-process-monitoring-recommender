@@ -86,8 +86,12 @@ def _compare(res, rec):
 
 
 def _summary(res):
-    lines = ["实测完成：%d 个候选模型全部在故障段上算完逐点 F1（耗时 %.1f 秒；测试段 %d 点，故障段 %d–%d）。" %
-             (res["n_models"], res["elapsed_s"], res["n_test"], res["fault_start"], res["fault_end"])]
+    lines = ["文件「%s」实测完成：%d 个候选模型全部在故障段上算完逐点 F1（耗时 %.1f 秒；%d 个有效变量，训练段 %d 点、测试段 %d 点，故障段 %d–%d）。" %
+             (res.get("file") or "上传数据", res["n_models"], res["elapsed_s"],
+              res.get("vars", res.get("D")), res.get("n_train", 0),
+              res["n_test"], res["fault_start"], res["fault_end"])]
+    if res.get("excluded_desc"):
+        lines.append("已排除无关列：%s。" % res["excluded_desc"])
     lines.append("实测 Top-5：" + "、".join("%s %.4f" % (r["model"], r["f1"]) for r in res["actual_top5"]) + "。")
     comp = res.get("comparison")
     if comp:
@@ -107,8 +111,12 @@ def _summary(res):
             lines.append("当前预测排除了 %d 个模型，Spearman 只按共同 %d 个模型计算。" %
                          (len(comp["excluded_from_prediction"]), comp["n_common"]))
         lines.append("说明：预测相对分是相似历史案例 F1 的加权结果（0~1，用于排序），实测 F1 是本数据故障段上的逐点 F1，两者不是同一量。")
+    elif res.get("prediction_abstain"):
+        lines.append("当前案例库「%s」中无相似案例，推荐已按拒答阈值终止，故本次只给出实测排序；"
+                     "如需预测与实测对照，请先用同工艺历史数据建库并获取推荐结果，再对同一文件实测。" %
+                     (res.get("prediction_library") or "当前库"))
     else:
-        lines.append("未提供预测结果或预测已拒答，本次只给出实测排序。")
+        lines.append("本次实测未附预测结果，只给出实测排序。")
     fr = res.get("format_report")
     if fr:
         lines.append("上传文件格式已自动修复：" + "；".join(fr.get("actions") or ["规范化列名"]))
@@ -153,13 +161,19 @@ def run_measurement(payload, llm_chat=None, progress=None):
     rows = [dict(rank=i + 1, model=nm, family=family_of(nm), f1=round(float(raw_scores[nm]), 4),
                  pred_rank=None, predicted=None, in_pred_top5=False)
             for i, nm in enumerate(ranked)]
-    res = dict(ok=True, rows=rows, actual_top5=rows[:5], best=rows[0], best_f1=rows[0]["f1"],
+    res = dict(ok=True, file=payload.get("file_name") or "上传数据.csv",
+               rows=rows, actual_top5=rows[:5], best=rows[0], best_f1=rows[0]["f1"],
                n_models=n, n_train=int(trp.shape[0]), n_test=int(tep.shape[0]), D=int(trp.shape[1]),
+               vars=int(trp.shape[1]), raw_vars=int(meta.get("raw_vars") or tr.shape[1]),
+               excluded_columns=meta.get("excluded_columns") or [],
+               excluded_desc=meta.get("excluded_desc") or "",
                input_n_train=int(len(tr)), input_n_test=int(len(te)),
                fault_start=int(s), fault_end=int(e), n_after_fault=int(meta.get("n_after_fault") or 0),
                format_report=rep["report"] if rep["status"] == "repaired" else None,
                elapsed_s=round(time.time() - t0, 2), raw_scores=raw_scores)
     rec = payload.get("rec")
+    res["prediction_abstain"] = bool(isinstance(rec, dict) and rec.get("abstain"))
+    res["prediction_library"] = ((rec.get("library") or {}).get("name", "") if isinstance(rec, dict) else "")
     res["comparison"] = _compare(res, rec) if isinstance(rec, dict) else None
     res["summary"] = _summary(res)
     res.pop("raw_scores", None)

@@ -481,7 +481,7 @@ document.getElementById('chatModeFree').onclick = () => setChatMode('free');
 
 function renderMeasure(m){
   const msg = addMsg('assistant', m.summary || ('实测完成：' + m.n_models + ' 个模型。'),
-    '实测 F1 已完成；下表为全部 ' + m.n_models + ' 个模型的真实 F1 排名' + (m.comparison ? '，并标出预测排序位置' : ''));
+    '实测 F1 已完成（文件：' + (m.file || '上传数据') + '）；下表为全部 ' + m.n_models + ' 个模型的真实 F1 排名' + (m.comparison ? '，并标出预测排序位置' : ''));
   const box = document.createElement('div');
   box.style.cssText = 'margin-top:8px;max-height:320px;overflow:auto;border:1px solid #e2e5ea;border-radius:8px;white-space:normal';
   const tb = document.createElement('table');
@@ -506,7 +506,7 @@ async function measureNow(){
   const recNow = currentRec || baseRec;
   const payload = {file_name: fileName};
   if(recFileBytes) payload.data_b64 = abToB64(recFileBytes); else payload.csv_text = fileText;
-  if(recNow && !recNow.abstain) payload.rec = recNow;
+  if(recNow) payload.rec = recNow;
   btn.disabled = true; btn.textContent = '实测中…'; msgEl.textContent = '正在解析数据并检查故障段…';
   try{
     const r = await fetch('/api/measure', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
