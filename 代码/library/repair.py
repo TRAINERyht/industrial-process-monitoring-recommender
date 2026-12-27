@@ -330,8 +330,14 @@ def apply_plan(data, filename, sheets, plan, stem):
         sheets = new_sheets
         actions.append("转置表格（原表每行一个变量、每列一个采样点，转成每行一个采样点）")
 
+    all_cols = [str(c).strip() for _, df in sheets if df is not None for c in df.columns]
     roles = plan.get("roles") if isinstance(plan.get("roles"), dict) else {}
     roles = {str(k): v for k, v in roles.items() if isinstance(v, str)}
+    # 大模型偶尔把标题文字误写为角色列名；只丢弃在所有工作表中都不存在的引用，
+    # 避免单次误引导致整次修复失败。
+    for k in list(roles):
+        if roles[k] and _find_col(all_cols, roles[k]) is None:
+            roles[k] = None
     if not roles.get("segment") and not roles.get("label"):
         raise ValueError("修复方案没有指定分段列（segment）或标签列（label），无法得到 segment")
     if (not roles.get("segment") and roles.get("label")
@@ -348,7 +354,8 @@ def apply_plan(data, filename, sheets, plan, stem):
     sp_raw = _as_values_map(plan.get("split_values"))
     split_train = set(DEFAULT_SPLIT_TRAIN) | set(sp_raw.get("train", []))
     split_test = set(DEFAULT_SPLIT_TEST) | set(sp_raw.get("test", []))
-    drop_cols = [str(c) for c in _as_list(plan.get("drop_columns"))]
+    drop_cols = [str(c) for c in _as_list(plan.get("drop_columns"))
+                 if _find_col(all_cols, str(c)) is not None]
     fixed_name = str(plan.get("fixed_case_name") or "").strip()
 
     for role, label in (("case_id", "案例列"), ("segment", "分段列"), ("sample_idx", "采样点序号列"),
@@ -394,6 +401,78 @@ def _failed_report(summary, analysis, strict_msg, suggestions, structure="", act
                 error=strict_msg, llm_error=llm_err)
 
 
+def _correct_header_row(data, filename, sheets, plan):
+    """若方案引用的列名在当前表头中不存在，按前若干行做确定性表头校正。
+
+    大模型偶尔漏填 header_row（首行为标题行）或把标题文字误当角色列名；
+    这里以“方案引用的角色列被覆盖的数量”为准，选出最匹配的表头行。
+    """
+    roles = plan.get("roles") if isinstance(plan.get("roles"), dict) else {}
+    needed = [str(v).strip() for v in roles.values() if isinstance(v, str) and str(v).strip()]
+    if not needed:
+        return sheets, plan
+
+    def cover(shts):
+        cols = [str(c).strip() for _, df in shts if df is not None for c in df.columns]
+        return sum(1 for v in needed if _find_col(cols, v) is not None)
+
+    best = cover(sheets)
+    if best >= len(needed):
+        return sheets, plan
+    cur = int(plan.get("header_row") or 0)
+    for h in (1, 2, 3, 4, 5):
+        if h == cur:
+            continue
+        try:
+            cand = read_sheets(data, filename, header_row=h)
+        except Exception:
+            continue
+        c = cover(cand)
+        if c > best:
+            best, sheets = c, cand
+            plan = dict(plan)
+            plan["header_row"] = h
+            if best >= len(needed):
+                break
+    return sheets, plan
+
+
+def _deterministic_plan(data, filename):
+    """大模型方案不可用时的确定性兜底：按表头关键词识别标准角色列。"""
+    for h in (0, 1, 2, 3, 4, 5):
+        try:
+            shts = read_sheets(data, filename, header_row=h)
+        except Exception:
+            continue
+        for _, df in shts:
+            if df is None or len(df) == 0:
+                continue
+            cols = [str(c).strip() for c in df.columns]
+            low = {c.lower(): c for c in cols}
+            idx = next((c for c in cols if any(k in c for k in ("采样点", "sample_idx", "采样序号"))), None)
+            lab = next((c for c in cols if any(k in c.lower() for k in ("故障标签", "label", "is_fault", "标签"))), None)
+            seg = next((low.get(k) for k in ("segment", "segment_name", "阶段", "数据段", "划分", "split")), None)
+            if seg is None:
+                seg = next((c for c in cols if any(k in c for k in ("数据段", "划分", "阶段", "segment"))), None)
+            case = next((low.get(k) for k in ("case_id", "案例", "案例编号")), None)
+            if lab is None or seg is None:
+                continue
+            vals = set(df[seg].astype(str).str.strip().unique())
+            if vals & (DEFAULT_SPLIT_TRAIN | DEFAULT_SPLIT_TEST):
+                role = "split"
+            else:
+                role = "segment"
+            roles = {"label": lab, role: seg}
+            if idx:
+                roles["sample_idx"] = idx
+            if case:
+                roles["case_id"] = case
+            return dict(can_repair=True, header_row=h, transpose=False, roles=roles,
+                        segment_values={}, label_values={}, split_values={},
+                        drop_columns=[], fixed_case_name=None)
+    return None
+
+
 def _run_repair(data, filename, strict_msg, llm_chat, purpose):
     """读取表格 -> 大模型诊断 -> 执行方案。返回 (status, frames, report 或 失败 report)。"""
     stem = os.path.splitext(os.path.basename(filename or "上传文件"))[0]
@@ -420,12 +499,25 @@ def _run_repair(data, filename, strict_msg, llm_chat, purpose):
         return "failed", None, _failed_report(
             "格式检查未通过，大模型判断不能自动修复。", analysis, strict_msg, suggestions, structure)
 
+    sheets, plan = _correct_header_row(data, filename, sheets, plan)
     try:
         frames, actions = apply_plan(data, filename, sheets, plan, stem)
     except Exception as ex:
-        return "failed", None, _failed_report(
-            "已尝试按大模型方案修复，但仍不符合格式要求：%s" % ex,
-            analysis, strict_msg, suggestions, structure, actions=[])
+        dp = _deterministic_plan(data, filename)
+        if dp is not None:
+            try:
+                dsheets = read_sheets(data, filename, header_row=int(dp["header_row"] or 0))
+                frames, actions = apply_plan(data, filename, dsheets, dp, stem)
+                actions = ["程序确定性兜底（" + str(dp["header_row"] + 1) + " 行为表头）"] + actions
+                analysis = (analysis + "；" if analysis else "") + "大模型方案未覆盖表头角色，按表头关键词确定性恢复。"
+            except Exception:
+                return "failed", None, _failed_report(
+                    "已尝试按大模型方案修复，但仍不符合格式要求：%s" % ex,
+                    analysis, strict_msg, suggestions, structure, actions=[])
+        else:
+            return "failed", None, _failed_report(
+                "已尝试按大模型方案修复，但仍不符合格式要求：%s" % ex,
+                analysis, strict_msg, suggestions, structure, actions=[])
 
     report = dict(status="repaired",
                   summary=("已按大模型方案自动处理格式问题（%s），原解析报错：%s" % ("；".join(actions) or "规范化列名", strict_msg))
