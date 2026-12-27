@@ -23,7 +23,7 @@ from 代码.config import (PORT, WEB_UI, HISTORY_EXAMPLE, EXAMPLES_FILE, LLM_CON
 from 代码.library.store import (load_library, make_recommender, effective_profile,  # noqa: E402
                               build_method_note, get_active_name, set_active,
                               all_library_summaries, list_library_names, safe_library_name)
-from 代码.library.recommender import TOPK, TOP10  # noqa: E402
+from 代码.library.recommender import TOPK, TOP10, EXACT_MATCH_DIST  # noqa: E402
 from 代码.library.ingest import parse_query_csv  # noqa: E402
 from 代码.library.repair import prepare_history, prepare_query, prepare_query_bytes, FormatError  # noqa: E402
 from 代码.library.builder import build_library, _prepare_arrays, _cap_case  # noqa: E402
@@ -242,7 +242,9 @@ def compute_recommendation(csv_text=None, file_name="上传文件", data_b64=Non
     wd = raw.get("warn_distance", 6.0)
     rj = raw.get("reject_distance", 9.0)
     libinfo = dict(name=st["name"], n_ref=st["n_ref"], n_cases=st["n_cases"],
-                   k=st["k"], metric=st["metric"], f1_term=st["f1_term"])
+                   k=st["k"], metric=st["metric"], f1_term=st["f1_term"],
+                   warn_distance=round(wd, 3), reject_distance=round(rj, 3),
+                   exact_match_dist=round(raw.get("exact_match_dist", EXACT_MATCH_DIST), 4))
 
     def with_profile(c):
         p = prof.get(c["model"], {})
@@ -775,6 +777,11 @@ class Handler(BaseHTTPRequestHandler):
                                      base_url=CLIENT.base_url, library=st["name"],
                                      n_ref=st["n_ref"], n_cases=st["n_cases"], k=st["k"],
                                      metric=st["metric"], f1_term=st["f1_term"],
+                                     thresholds=dict(warn_distance=round(st["rec"].warn_distance, 3),
+                                                     reject_distance=round(st["rec"].reject_distance, 3),
+                                                     exact_match_dist=round(st["rec"].exact_match_dist, 4),
+                                                     p95=st["rec"].calib.get("p95"),
+                                                     p99=st["rec"].calib.get("p99")),
                                      expert_count=len(ek.load_entries())))
             except Exception as e:
                 self._send(200, dict(ok=False, backend=CLIENT.label,

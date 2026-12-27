@@ -10,10 +10,12 @@ import numpy as np
 TOPK = 5
 TOP10 = 10
 DEFAULT_K = 3
-# 查询特征与库内已有案例几乎完全一致时（标准化距离 ≤ 0.05），直接复用该案例的 F1 排序
+# 精确命中与拒答阈值的兜底常数（仅当库内参考案例 <4 例时使用）。
+# 正常情况下按库内留一最近邻距离分位数自动标定，见 CaseRecommender._calibrate：
+#   warn = 1.03 * p95，reject = max(p99, 1.5 * warn)，exact = min(0.05, 0.05 * min_loo)
+# 扩展库 175 例留一 p95=5.81、p99=9.00，标定得 warn≈5.98、reject≈9.00；
+# 3W 历史库 14 例 p95=p99=15.06，标定得 warn≈15.51、reject≈23.26。
 EXACT_MATCH_DIST = 0.05
-# 最近邻原始鲁棒距离阈值（越小越相似；TEP基础库 H 100 例留一分布的 p95≈4.9、p99≈5.6，
-# 扩展库 175 例 p95≈5.8、p99≈9.0）。超过 warn 提示低置信，超过 reject 直接不推荐。
 DEFAULT_WARN_DISTANCE = 6.0
 DEFAULT_REJECT_DISTANCE = 9.0
 
@@ -48,8 +50,6 @@ class CaseRecommender:
         self.k = int(k)
         self.metric = metric
         self.agg = agg
-        self.warn_distance = float(DEFAULT_WARN_DISTANCE if warn_distance is None else warn_distance)
-        self.reject_distance = float(DEFAULT_REJECT_DISTANCE if reject_distance is None else reject_distance)
         all_idx = np.arange(len(lib["ids"]))
         self.lib_idx = all_idx if fit_idx is None else np.asarray(fit_idx, int)
         # 归一化基准：优先用外部固定参照（TEP H），否则用库内参考集自身
@@ -57,6 +57,36 @@ class CaseRecommender:
         self.mu = base_X.mean(0)
         self.sd = np.maximum(base_X.std(0), 1e-9)
         self.use_idx = np.array([j for j, n in enumerate(lib["feats"]) if n not in META_KEYS], int)
+        self.calib = self._calibrate()
+        self.warn_distance = float(self.calib["warn_distance"] if warn_distance is None else warn_distance)
+        self.reject_distance = float(self.calib["reject_distance"] if reject_distance is None else reject_distance)
+        self.exact_match_dist = float(self.calib["exact_match_dist"])
+
+    def _calibrate(self):
+        """按库内留一最近邻距离标定阈值，使换库、追加案例后门限自动跟随距离尺度。
+
+        留一最近邻距离表示「同工艺案例彼此的典型距离」。取 p95 上浮 3% 作为低置信起点，
+        99% 分位数与 1.5 倍预警线中的较大者作为拒答线（小样本时 p95≈p99，用 1.5 倍撑开
+        低置信带）；精确命中线取 0.05 与库内最小异案例距离的 5% 中的较小者，保证只捕获
+        重复上传或极微小数值扰动，不会把同工况新运行误判为精确命中。
+        """
+        X = np.asarray(self.lib["X"], float)[self.lib_idx]
+        n = len(X)
+        if n < 4:
+            return dict(warn_distance=DEFAULT_WARN_DISTANCE,
+                        reject_distance=DEFAULT_REJECT_DISTANCE,
+                        exact_match_dist=EXACT_MATCH_DIST,
+                        p95=None, p99=None, min_loo=None, n_ref=n)
+        D = self._distances(X, X)
+        np.fill_diagonal(D, np.inf)
+        nn = D.min(1)
+        p95, p99 = float(np.percentile(nn, 95)), float(np.percentile(nn, 99))
+        warn = p95 * 1.03
+        reject = max(p99, warn * 1.5)
+        exact = min(EXACT_MATCH_DIST, 0.05 * float(nn.min()))
+        return dict(warn_distance=warn, reject_distance=reject,
+                    exact_match_dist=exact, p95=p95, p99=p99,
+                    min_loo=float(nn.min()), n_ref=n)
 
     def _z(self, X):
         return (np.asarray(X, float) - self.mu) / self.sd
@@ -124,7 +154,7 @@ class CaseRecommender:
         med = float(np.median(d_ref)) + 1e-9
         d_all = self._distances(v, lib["X"])[0]
         exact_j = int(np.argmin(d_all))
-        exact = float(d_all[exact_j]) <= EXACT_MATCH_DIST
+        exact = float(d_all[exact_j]) <= self.exact_match_dist
 
         if exact:
             y = lib["M"][exact_j]
@@ -158,4 +188,5 @@ class CaseRecommender:
         return dict(top_candidates=top, full_ranking=full, similar_cases=similar,
                     nearest_distance=round(nearest, 3), support_status=support,
                     warn_distance=self.warn_distance, reject_distance=self.reject_distance,
+                    exact_match_dist=self.exact_match_dist, calibration=self.calib,
                     match=match)
