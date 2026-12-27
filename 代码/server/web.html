@@ -592,11 +592,11 @@ async function sendRec(){
       body: JSON.stringify({messages: history, rec: currentRec || baseRec, base_rec: baseRec, file_name: fileName, mode: chatMode, measure: lastMeasure})});
     const data = await resp.json();
     if(!resp.ok) throw new Error(data.error || '请求失败');
-    let attach = data.attach || '';
+    let replyAttach = data.attach || '';
     if(data.rec_out && data.mode === 'constraint'){
-      attach += (data.chain_ok ? '｜思维链顺序与数字校验通过' : '｜思维链按固定 6 步模板输出');
+      replyAttach += (data.chain_ok ? '｜思维链顺序与数字校验通过' : '｜思维链按固定 6 步模板输出');
     }
-    addMsg('assistant', data.content, attach, data.rec_out || null);
+    addMsg('assistant', data.content, replyAttach, data.rec_out || null);
     history.push({role: 'assistant', content: data.content});
     if(data.rec_out) currentRec = data.rec_out;
     if(data.config_changed){ await loadConfig(); await check(); }
