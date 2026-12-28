@@ -1,6 +1,6 @@
-"""固定思维链：把分级答辩 PPT 中的 ReAct（Reason + Act）双轮推理固定为 6 步。
+"""固定思维链：数值内核驱动的可核验决策记录与结构化解释，固定为 6 步。
 
-数据轮：1 感知与维度核验 → 2 过程特征提取 → 3 相似案例匹配 → 4 预测相对分；
+数据轮：1 感知与维度核验 → 2 过程特征提取 → 3 相似案例匹配 → 4 推荐排序分；
 知识轮：5 专家知识默认约束 + 本轮临时约束重排；
 校验轮：6 事实校验与思维链报告。
 
@@ -12,12 +12,12 @@ STEPS = [
     ("1", "感知与维度核验", "Observe · 数据轮"),
     ("2", "过程特征提取", "Think · 数据轮"),
     ("3", "相似案例匹配", "Act · 数据轮"),
-    ("4", "预测相对分计算", "Act · 数据轮"),
+    ("4", "推荐排序分计算", "Act · 数据轮"),
     ("5", "知识约束重排", "Reason · 知识轮"),
     ("6", "事实校验与解释", "Observe / Refine · 校验轮"),
 ]
 
-CHAIN_BAR = "思维链：①维度核验 → ②39维特征 → ③案例匹配 → ④预测相对分 → ⑤专家知识+本轮约束重排 → ⑥校验解释"
+CHAIN_BAR = "思维链：①维度核验 → ②39维特征 → ③案例匹配 → ④推荐排序分 → ⑤专家知识+本轮约束重排 → ⑥校验解释"
 
 
 def _shape_text(rec):
@@ -65,16 +65,17 @@ def chain_steps_fact(rec):
             dist_txt, sim_txt, rec.get("support_status", "ok"),
             ("；精确命中已入库案例「%s」，直接复用其 F1 排序" % (rec.get("match") or {}).get("case", "")
              if (rec.get("match") or {}).get("type") == "exact" else "")),
-        "4. 预测相对分计算（Act·数据轮）：%s，得到 27 个候选的"
-        "预测相对分（不是该数据上的真实 F1）；当前排序下前 5 名：%s。" % (
+        "4. 推荐排序分计算（Act·数据轮）：%s，得到 27 个候选的"
+        "推荐排序分（案例内名次分加权结果，不是该数据上的真实 F1）；当前排序下前 5 名：%s。" % (
             ("命中同案例，按该案例历史 F1 相对值排序" if (rec.get("match") or {}).get("type") == "exact"
-             else "按最相似 %s 个案例的真实 %s 相似度平方加权" % (lib.get("k", 3), f1_term),
+             else "按最相似 %s 个案例的名次分 1−rank/(m−1) 以相似度平方 S² 加权" % lib.get("k", 3),
             pred_txt)),
         "5. 知识约束重排（Reason·知识轮）：先应用专家知识默认约束（内在默认、长期生效），再应用本轮临时约束；"
         "当前排序依据：%s。数据特征锁定候选范围，专家知识与本轮约束决定最终取舍与权衡。" % (
-            rec.get("constraint_desc") or "无额外约束，按预测相对分排序"),
-        "6. 事实校验与解释（Observe / Refine）：核对 Top-5 顺序、预测相对分、%s、耗时与内存是否与内核事实包一致，"
-        "并检查低置信与超预算标记；约束模式校验不通过时按固定 6 步模板输出。回答中须说明预测相对分不是真实 F1，"
+            rec.get("constraint_desc") or "无额外约束，按推荐排序分排序"),
+        "6. 事实校验与解释（Observe / Refine）：核对 Top-5 顺序、推荐排序分、%s、耗时与内存是否与内核事实包一致，"
+        "并检查低置信与合规候选/放宽备选的区分；无可行候选时必须说明导致不可行的约束与放宽条件。"
+        "约束模式校验不通过时按固定 6 步模板输出。回答中须说明推荐排序分不是真实 F1，"
         "耗时/内存/%s 为离线统计结果。" % (f1_term, f1_term),
     ])
 
@@ -94,20 +95,23 @@ def template_chain_reply(rec):
             lib.get("name", ""), rec.get("nearest_distance") or 0.0, sim_txt,
             ("；精确命中已入库案例「%s」" % (rec.get("match") or {}).get("case", "")
              if (rec.get("match") or {}).get("type") == "exact" else "")),
-        "4. 预测相对分计算：%s，得到 27 个候选的预测相对分（非该数据真实 F1）。" % (
+        "4. 推荐排序分计算：%s，得到 27 个候选的推荐排序分（非该数据真实 F1）。" % (
             "命中同案例，直接复用其历史 %s 排序" % f1_term
             if (rec.get("match") or {}).get("type") == "exact"
-            else "按相似案例真实 %s 加权估计" % f1_term),
-        "5. 知识约束重排：" + (rec.get("constraint_desc") or "无额外约束，按预测相对分排序") +
-        "，最终 Top-5 候选如下：",
+            else "按相似案例内名次分 1−rank/(m−1) 以相似度平方 S² 加权"),
+        "5. 知识约束重排：" + (rec.get("constraint_desc") or "无额外约束，按推荐排序分排序") +
+        "，最终合规候选如下：",
     ]
     for c in rec.get("top5") or []:
-        lines.append("%d. %s（%s族）：预测相对分 %.4f，实测耗时 %s ms，峰值内存 %s KB，%s %s%s。" %
+        lines.append("%d. %s（%s族）：推荐排序分 %.4f，实测耗时 %s ms，峰值内存 %s KB，%s %s。" %
                      (c["rank"], c["model"], c["family"], c["predicted"],
-                      c.get("runtime_ms"), c.get("peak_kb"), f1_term, c.get("mean_f1_H"),
-                      "【超预算备选】" if c.get("over_budget") else ""))
+                      c.get("runtime_ms"), c.get("peak_kb"), f1_term, c.get("mean_f1_H")))
+    if rec.get("infeasible_reasons"):
+        lines.extend(rec["infeasible_reasons"])
+        if rec.get("relax_suggestions"):
+            lines.append("可选放宽条件：" + "；".join(rec["relax_suggestions"]) + "。")
     lines.append("6. 事实校验与解释：以上顺序与数字均来自数值内核，耗时、内存与 %s 为离线统计结果，"
-                 "预测相对分不是这段数据的真实 F1。" % f1_term)
+                 "推荐排序分不是这段数据的真实 F1。" % f1_term)
     if rec.get("low_confidence"):
         lines.append("提示：最近邻距离 %.2f 超过预警阈值，库内缺少高度相似案例，结果置信度较低，"
                      "建议补充同工况历史案例。" % rec.get("nearest_distance", 0.0))
@@ -123,7 +127,7 @@ def verify_chain(txt, rec):
         ("维度", "变量", "训练段", "待检测段"),
         ("39 维", "39维", "特征"),
         ("相似案例", "最近邻距离", "距离"),
-        ("预测相对分"),
+        ("推荐排序分"),
         ("约束", "专家知识"),
         ("事实校验", "离线统计", "不是这段数据的真实 F1", "不是该数据", "真实 F1"),
     ]

@@ -270,31 +270,31 @@ def build_method_note(lib):
     n_ref = int(np.isin(lib["blocks"], ref_blocks).sum())
     f1_term = cfg.get("f1_term", "H块均F1")
     agg = cfg.get("agg", "rel")
-    agg_desc = ("按各案例内的模型名次分加权聚合（消除高分段的微小绝对差）" if agg == "rank"
-                else "按相似度平方加权聚合其真实 F1")
-    exact_desc = ("若特征与库内已有案例几乎一致，直接复用该案例的历史 F1 排序；否则"
-                  if cfg.get("type") == "builtin" else "")
     rec, _ = make_recommender(lib)
+    agg_desc = ("按相似度平方 S² 加权聚合各案例内名次分 1−rank/(m−1)（消除高分段的微小绝对差）" if agg == "rank"
+                else "按相似度平方加权聚合其真实 F1")
+    exact_desc = ("若特征距离不超过当前库 exact 阈值（%.4f），直接复用该案例的历史 F1 排序；否则" % rec.exact_match_dist
+                  if cfg.get("type") == "builtin" else "")
     thr_desc = ("低置信/拒答门限按本库留一最近邻距离分位数自动标定"
                 "（预警 %.2f、拒答 %.2f）。" % (rec.warn_distance, rec.reject_distance))
     if cfg.get("type") == "builtin":
         if name == "TEP基础库":
             note = ("计算方法：%s把上传数据提取为 39 维过程特征 → 与案例库「%s」中 %d 个"
                     "历史工况（TEP H 块）计算相似度 → 取最相似的 %d 个案例，%s → 得到 27 个"
-                    "候选模型的「预测相对分」（0~1，越接近 1 表示预测表现越好；它是相对表现估计，"
+                    "候选模型的「推荐排序分」（0~1，值越高表示排序越靠前；它是名次分加权结果，"
                     "不是该模型在这段数据上的真实 F1）。"
                     % (exact_desc, name, n_ref, k, agg_desc))
         else:
             note = ("计算方法：%s把上传数据提取为 39 维过程特征（相似度剔除 4 个规模类维度，"
                     "固定以 TEP H 块为归一化基准）→ 与案例库「%s」中 %d 个历史工况"
                     "（TEP H 块 100 例 + 基准论文 5 类过程 75 例）计算相似度 → 取最相似的 %d 个案例，"
-                    "%s → 得到 27 个候选模型的「预测相对分」（0~1，越接近 1 表示预测表现越好；"
-                    "它是相对表现估计，不是该模型在这段数据上的真实 F1）。"
+                    "%s → 得到 27 个候选模型的「推荐排序分」（0~1，值越高表示排序越靠前；"
+                    "它是案例内名次分加权结果，不是该模型在这段数据上的真实 F1）。"
                     % (exact_desc, name, n_ref, k, agg_desc))
     else:
         note = ("计算方法：把上传数据提取为 39 维过程特征（与建库同口径，相似度固定以 TEP H 100 例为"
                 "归一化基准）→ 在新建案例库「%s」的 %d 个历史案例中计算相似度 → 取最相似的 %d 个案例，"
-                "%s → 得到 27 个候选模型的「预测相对分」（0~1，用于排序；"
+                "%s → 得到 27 个候选模型的「推荐排序分」（0~1，用于排序；"
                 "不是该模型在这段数据上的真实 F1）。%s 为该库 %d 个历史案例的真值均值。"
                 % (name, n_ref, k, agg_desc, f1_term, len(lib["ids"])))
     return note + thr_desc

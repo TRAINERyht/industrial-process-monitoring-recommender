@@ -326,16 +326,34 @@ function recCard(rec){
   const t = document.createElement('div'); t.className = 'rt';
   const libName = rec.library ? rec.library.name : '';
   const rows = rec.top10 || rec.top5 || [];
-  const title = rec.chat_mode === 'free' ? '数值内核参考 Top-10（自由推理模式下正文可能与此排序不同）' : 'Top-10 候选';
+  const nFeas = rec.feasible_count != null ? rec.feasible_count : rows.length;
+  const title = rec.chat_mode === 'free' ? '数值内核参考 Top-10（自由推理模式下正文可能与此排序不同）' : '满足全部硬约束的候选（共 ' + nFeas + ' 个）';
   t.textContent = title + (rec.constraint_desc ? ' ｜ ' + rec.constraint_desc : '') + (libName ? ' ｜ 案例库：' + libName : '');
   box.appendChild(t);
   const tb = document.createElement('table');
-  tb.innerHTML = '<tr><th>排名</th><th>候选模型</th><th>族</th><th>预测相对分</th><th>实测耗时</th><th>峰值内存</th><th>库均F1</th></tr>' +
-    rows.map(c => '<tr><td>' + c.rank + '</td><td>' + c.model + (c.over_budget ? ' <span style="color:#c0392b">[超预算]</span>' : '') + '</td><td>' + c.family + '</td><td>' + c.predicted.toFixed(4) + '</td><td>' +
+  tb.innerHTML = '<tr><th>排名</th><th>候选模型</th><th>族</th><th>推荐排序分</th><th>实测耗时</th><th>峰值内存</th><th>库均F1</th></tr>' +
+    rows.map(c => '<tr><td>' + c.rank + '</td><td>' + c.model + '</td><td>' + c.family + '</td><td>' + c.predicted.toFixed(4) + '</td><td>' +
       (c.runtime_ms != null ? c.runtime_ms.toFixed(1) + ' ms' : '-') + '</td><td>' +
       (c.peak_kb != null ? c.peak_kb.toFixed(0) + ' KB' : '-') + '</td><td>' +
       (c.mean_f1_H != null ? c.mean_f1_H.toFixed(4) : '-') + '</td></tr>').join('');
   box.appendChild(tb);
+  if (rec.infeasible_reasons && rec.infeasible_reasons.length) {
+    const warn = document.createElement('div'); warn.className = 'note';
+    warn.style.color = '#c0392b';
+    warn.textContent = rec.infeasible_reasons.join('；') +
+      (rec.relax_suggestions && rec.relax_suggestions.length ? '；可选放宽：' + rec.relax_suggestions.join('；') : '');
+    box.appendChild(warn);
+  }
+  if (rec.alternatives && rec.alternatives.length) {
+    const at = document.createElement('div'); at.className = 'rt'; at.style.marginTop = '8px';
+    at.textContent = '需放宽条件的备选（不满足全部硬约束，不计入合规推荐）';
+    box.appendChild(at);
+    const atb = document.createElement('table');
+    atb.innerHTML = '<tr><th>序号</th><th>候选模型</th><th>族</th><th>违反条件</th><th>推荐排序分</th></tr>' +
+      rec.alternatives.map(c => '<tr><td>' + c.rank + '</td><td>' + c.model + '</td><td>' + c.family +
+        '</td><td>' + (c.reasons || []).join('；') + '</td><td>' + c.predicted.toFixed(4) + '</td></tr>').join('');
+    box.appendChild(atb);
+  }
   const note = document.createElement('div'); note.className = 'note';
   const sim = (rec.similar_cases || []).map(s => s.case + '(' + s.similarity.toFixed(3) + (s.distance != null ? ', 距离 ' + s.distance.toFixed(2) : '') + ')').join('、');
   const shape = rec.data_shape ? ('｜维度：' + rec.data_shape.vars + ' 变量，训练段 ' + rec.data_shape.n_train + ' 点，待检测段 ' + rec.data_shape.n_test + ' 点') : '';
@@ -489,7 +507,7 @@ function renderMeasure(m){
   box.style.cssText = 'margin-top:8px;max-height:320px;overflow:auto;border:1px solid #e2e5ea;border-radius:8px;white-space:normal';
   const tb = document.createElement('table');
   tb.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px';
-  const head = '<tr style="background:#f5f6f8"><th style="text-align:left;padding:5px 6px">实测排名</th><th style="text-align:left">模型</th><th style="text-align:left">族</th><th style="text-align:right">实测 F1</th><th style="text-align:right">预测排名</th><th style="text-align:right">预测相对分</th><th style="text-align:left">备注</th></tr>';
+  const head = '<tr style="background:#f5f6f8"><th style="text-align:left;padding:5px 6px">实测排名</th><th style="text-align:left">模型</th><th style="text-align:left">族</th><th style="text-align:right">实测 F1</th><th style="text-align:right">预测排名</th><th style="text-align:right">推荐排序分</th><th style="text-align:left">备注</th></tr>';
   tb.innerHTML = head + (m.rows || []).map(r => {
     let note = '';
     if(m.comparison){

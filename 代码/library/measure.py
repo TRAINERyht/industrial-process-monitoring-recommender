@@ -119,7 +119,7 @@ def _summary(res):
             "（" + "、".join(comp["excluded_hit"]) + "）" if comp["excluded_hit"] else ""))
         if comp.get("predicted_top1_actual_rank") is not None:
             lines.append("预测第 1 名 %s 的实测排名为第 %d（实测 F1 %.4f，为实测最优的 %.1f%%）；"
-                         "预测 Top-5 中最高实测 F1 为实测最优的 %s；预测相对分与实测 F1 的 Spearman ρ = %s。" %
+                         "预测 Top-5 中最高实测 F1 为实测最优的 %s；推荐排序分与实测 F1 的 Spearman ρ = %s。" %
                          (comp["predicted_top1"], comp["predicted_top1_actual_rank"],
                           comp["predicted_top1_actual_f1"] or 0.0,
                           100.0 * (comp["predicted_top1_actual_rel"] or 0.0),
@@ -132,7 +132,7 @@ def _summary(res):
         if (res.get("match") or {}).get("type") == "exact":
             lines.append("推荐已精确命中库内已入库案例「%s」（特征距离 %.4f），直接复用其历史 F1 排序。" %
                          (res["match"].get("case", ""), res["match"].get("distance", 0.0)))
-        lines.append("说明：预测相对分是相似历史案例 F1 或案例内名次分的加权结果（0~1，用于排序），实测 F1 是本数据故障段上的逐点 F1，两者不是同一量。")
+        lines.append("说明：推荐排序分是相似历史案例 F1 或案例内名次分的加权结果（0~1，用于排序），实测 F1 是本数据故障段上的逐点 F1，两者不是同一量。")
     elif res.get("prediction_abstain"):
         lines.append("当前案例库「%s」中无相似案例，推荐已按拒答阈值终止，故本次只给出实测排序；"
                      "如需预测与实测对照，请先用同工艺历史数据建库并获取推荐结果，再对同一文件实测。" %

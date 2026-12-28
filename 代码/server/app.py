@@ -54,20 +54,20 @@ _COMMON_SYSTEM = (
     "用户每轮单独提出的约束是临时要求，可追加更严格条件或改变倾向方法族，专家默认约束不被本轮未提及的字段抹除；"
     "不要把专家知识说成用户刚刚提出的要求。"
     "推理必须严格遵循固定的 1→6 步思维链（数据轮 Observe/Think/Act → 知识轮 Reason → 校验轮 Observe/Refine）："
-    "① 感知与维度核验 → ② 过程特征提取 → ③ 相似案例匹配 → ④ 预测相对分计算 → ⑤ 知识约束重排 → ⑥ 事实校验与解释；"
+    "① 感知与维度核验 → ② 过程特征提取 → ③ 相似案例匹配 → ④ 推荐排序分计算 → ⑤ 知识约束重排 → ⑥ 事实校验与解释；"
     "不得跳步、颠倒顺序或补造中间数值，每一步只引用事实包中给出的真实观测值。"
 )
 
 SYSTEM = (
     _COMMON_SYSTEM +
-    "回答严格按固定 1→6 步编号组织，步骤 5 列出最终 Top-5 及其原有数字，步骤 6 说明预测相对分与离线统计口径；"
+    "回答严格按固定 1→6 步编号组织，步骤 5 列出最终 Top-5 及其原有数字，步骤 6 说明推荐排序分与离线统计口径；"
     "按其排名顺序和原有数字复述，不自行重排、改动或新增数字。回答不超过 260 字。"
 )
 
 SYSTEM_FREE = (
     _COMMON_SYSTEM +
     "当前为自由推理模式：仍须按固定 1→6 步思维链先写出内核的客观观测与解释，"
-    "步骤 5 先以一行列出内核 Top-5 的模型名和预测相对分并标明为内核参考结果；"
+    "步骤 5 先以一行列出内核 Top-5 的模型名和推荐排序分并标明为内核参考结果；"
     "在步骤 6 完成事实校验后，可结合方法族特性与约束自行推理，给出自己的排序或结论并说明理由，并说明这是自由推理结果、不保证复现。"
     "只能引用上下文中出现过的模型名与数字，不编造指标、耗时、内存或模型。"
     "没有数值推荐结果时正常对话，不虚构推荐。回答不超过 450 字。"
@@ -305,7 +305,7 @@ def format_rec_fact(rec, free=False):
              policy.HARDWARE.get("summary_line", ""),
              "当前案例库：%s（参考 %d 个历史案例）" % (lib_name, n_ref),
              rec.get("method_note") or st["method_note"],
-             "当前排序：" + (rec.get("constraint_desc") or "无额外约束，按预测相对分排序")]
+             "当前排序：" + (rec.get("constraint_desc") or "无额外约束，按推荐排序分排序")]
     if rec.get("expert_constraints") and ek.describe_parsed(rec["expert_constraints"]):
         lines.append("专家知识默认约束（专家预先录入、默认内在生效，不是用户本轮提出的要求）：" +
                      ek.describe_parsed(rec["expert_constraints"]))
@@ -316,11 +316,19 @@ def format_rec_fact(rec, free=False):
     if rec.get("low_confidence"):
         lines.append("注意：最近邻距离已超过预警阈值，库内缺少高度相似案例，必须在回答开头提醒用户"
                      "结果置信度较低，建议补充同工况历史案例，不要当作可靠推荐。")
+    if rec.get("infeasible_reasons"):
+        lines.append("；".join(rec["infeasible_reasons"]))
+        if rec.get("relax_suggestions"):
+            lines.append("可选放宽条件：" + "；".join(rec["relax_suggestions"]) + "。")
     for c in rec["top5"]:
-        lines.append("%d. %s（%s族）预测相对分 %.4f，实测耗时 %s ms，峰值内存 %s KB，%s %s%s" %
+        lines.append("%d. %s（%s族）推荐排序分 %.4f，实测耗时 %s ms，峰值内存 %s KB，%s %s" %
                      (c["rank"], c["model"], c["family"], c["predicted"],
-                      c.get("runtime_ms"), c.get("peak_kb"), f1_term, c.get("mean_f1_H"),
-                      "【超预算备选，不满足上述数值上限】" if c.get("over_budget") else ""))
+                      c.get("runtime_ms"), c.get("peak_kb"), f1_term, c.get("mean_f1_H")))
+    if rec.get("alternatives"):
+        lines.append("需放宽条件的备选（不满足全部硬约束，不得当作合规候选）：" +
+                     "；".join("%s（违反：%s）推荐排序分 %.4f" %
+                              (c["model"], "、".join(c.get("reasons") or []), c["predicted"])
+                              for c in rec["alternatives"]))
     lines.append("相似历史案例：" + "、".join(
         "%s 相似度 %.4f" % (s["case"], s["similarity"]) for s in rec["similar_cases"]))
     if (rec.get("match") or {}).get("type") == "exact":
@@ -330,14 +338,14 @@ def format_rec_fact(rec, free=False):
         lines.append("已按用户约束排除的方法族：" + "、".join(rec["excluded"]))
     if free:
         rows = rec.get("full_ranking") or rec["top5"]
-        lines.append("内核完整排序（%d 个候选，模型:预测相对分/综合分）：" % len(rows) +
-                     "；".join("%s:%.4f/%.4f%s" % (c["model"], c["predicted"], c.get("composite", c["predicted"]),
-                                                  "（超预算）" if c.get("over_budget") else "")
+        lines.append("内核可行候选排序（%d 个候选，模型:推荐排序分/综合分）：" % len(rows) +
+                     "；".join("%s:%.4f/%.4f" % (c["model"], c["predicted"],
+                                                 c.get("composite", c["predicted"]))
                               for c in rows))
         lines.append("以上只有 Top-5 给出了耗时、峰值内存与 %s；其余候选没有这些数字，不得编造。" % f1_term)
-    lines.append("注意：预测相对分不是这些模型在该数据上的真实 F1；实测耗时/内存/%s 是离线统计结果，"
+    lines.append("注意：推荐排序分不是这些模型在该数据上的真实 F1；实测耗时/内存/%s 是离线统计结果，"
                  "也不要说成这段数据的真实 F1。" % f1_term)
-    lines.append("标注【超预算备选】的候选不满足用户给出的数值上限，必须如实说明，不得当成合格候选推荐。")
+    lines.append("合规候选仅含满足全部硬约束的模型；需放宽条件的备选单列展示，不得当成合格候选推荐。")
     return "\n".join(lines)
 
 
@@ -351,7 +359,7 @@ def format_measure_fact(m):
     rows = m.get("rows") or []
     if not rows:
         return ""
-    lines = ["【该文件实测 F1 结果（全部 %d 个候选模型已在故障段上跑完，逐点 F1，非预测相对分）】" %
+    lines = ["【该文件实测 F1 结果（全部 %d 个候选模型已在故障段上跑完，逐点 F1，非推荐排序分）】" %
              m.get("n_models", len(rows)),
              "实测 Top-5：" + "、".join("%s %.4f" % (r["model"], r.get("f1", 0.0)) for r in rows[:5])]
     comp = m.get("comparison")
@@ -360,11 +368,11 @@ def format_measure_fact(m):
         lines.append("预测 Top-10：" + "、".join(comp.get("predicted_top10") or []))
         lines.append("预测排除（末 5 名）：" + "、".join(comp.get("predicted_excluded") or []))
         lines.append("Top-5 重合 %d/5，Top-10 重合 %d/10，预测排除末 5 名中 %d/5 落在实测末 5 名；"
-                     "预测第 1 名实测排名 #%s；预测相对分与实测 F1 的 Spearman ρ=%s" %
+                     "预测第 1 名实测排名 #%s；推荐排序分与实测 F1 的 Spearman ρ=%s" %
                      (comp.get("overlap_count", 0), comp.get("overlap10_count", 0),
                       comp.get("excluded_hit_count", 0), comp.get("predicted_top1_actual_rank"),
                       comp.get("spearman")))
-    lines.append("引用实测数字必须以本段为准，不得改编；实测 F1 与预测相对分不是同一量，不要混说。")
+    lines.append("引用实测数字必须以本段为准，不得改编；实测 F1 与推荐排序分不是同一量，不要混说。")
     return "\n".join(lines)
 
 
@@ -378,7 +386,7 @@ def verify_order(txt, rec):
 
 
 def verify_numbers(txt, rec):
-    """核验每个 Top-5 候选后面确实出现了内核预测相对分（4 位或 3 位小数）。"""
+    """核验每个 Top-5 候选后面确实出现了内核推荐排序分（4 位或 3 位小数）。"""
     clean = (txt or "").replace("\\_", "_").replace("\\", "")
     for c in rec.get("top5") or []:
         pos = clean.find(c["model"])
@@ -1081,7 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
                 rec_out = dict(rec, chat_mode=mode, reproducible=reproducible)
                 if mode == "constraint":
                     attach = ("约束模式（可复现）｜" + rc.CHAIN_BAR + "｜数值内核已计算 Top-5：" +
-                              (rec.get("constraint_desc") or "按预测相对分排序") +
+                              (rec.get("constraint_desc") or "按推荐排序分排序") +
                               "｜思维链顺序与数字校验通过")
                 else:
                     attach = ("自由推理模式（不保证可复现）｜" + rc.CHAIN_BAR +
@@ -1129,7 +1137,7 @@ class Handler(BaseHTTPRequestHandler):
             sys_msg += "\n\n" + format_chain_fact(rec, free=(mode == "free"))
             if mode == "constraint":
                 attach = "约束模式（可复现）｜" + rc.CHAIN_BAR + "｜数值内核已计算 Top-5：" + (
-                    rec.get("constraint_desc") or "按预测相对分排序")
+                    rec.get("constraint_desc") or "按推荐排序分排序")
             else:
                 attach = "自由推理模式（不保证可复现）｜" + rc.CHAIN_BAR + "｜大模型在数值内核参考结果上自行推理，正文结论可能与下方内核排序不同"
         meas = req.get("measure")

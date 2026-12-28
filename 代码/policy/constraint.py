@@ -93,7 +93,8 @@ def need_parse(text):
 def _clean_list(x):
     if not isinstance(x, list):
         return []
-    return [str(v).strip().upper() for v in x if str(v).strip().upper() in FAMILIES]
+    canon = {f.upper(): f for f in FAMILIES}
+    return [canon[str(v).strip().upper()] for v in x if str(v).strip().upper() in canon]
 
 
 def _norm_level(x):
@@ -177,7 +178,7 @@ def rule_parse(text):
         ct = cl.upper()
         if re.search(r"不用|排除|禁用|不要|剔除|避开|别用|别选|不能选|不准用|都不|不考虑", cl):
             for key in FAMILIES:
-                if key in ct:
+                if key.upper() in ct:
                     if key == "PCA" and "LAGPCA" in ct and ct.count("PCA") == ct.count("LAGPCA"):
                         continue
                     if key == "SSA" and "ANALYTIC_SSA" in ct and ct.count("SSA") == ct.count("ANALYTIC_SSA"):
@@ -280,41 +281,52 @@ def rerank(rec, parsed, profile, expert_parsed=None):
     prof = profile.get("models", {})
     f1_term = profile.get("f1_term", "H块均F1")
     full = rec["full_ranking"]
-    kept = [c for c in full if c["family"] not in p["exclude_families"]]
-    if not kept:
-        kept = full
+    excl = set(p["exclude_families"])
+    base = [c for c in full if c["family"] not in excl]
 
-    filters = []
-    hard = {c["model"]: c for c in kept}
+    checks = []
+    hard_labels = []
+    if excl:
+        lab = "排除方法族：" + "、".join(sorted(excl))
+        hard_labels.append(lab)
+        checks.append(dict(label=lab, count=len(base)))
+
+    limits = []
     if p["latency_limit_ms"] is not None:
-        sub = [c for c in kept if (prof.get(c["model"], {}).get("runtime_ms") or 1e9) <= p["latency_limit_ms"]]
-        if sub:
-            kept = sub
-            filters.append("实测耗时 ≤ %.1f ms" % p["latency_limit_ms"])
-        else:
-            filters.append("耗时 ≤ %.1f ms 无候选满足，已放宽" % p["latency_limit_ms"])
+        lim = p["latency_limit_ms"]
+        lab = "实测耗时 ≤ %.1f ms" % lim
+        limits.append((lab, "runtime_ms", lambda v, lim=lim: v is not None and v <= lim))
     if p["mem_limit_kb"] is not None:
-        sub = [c for c in kept if (prof.get(c["model"], {}).get("peak_kb") or 1e9) <= p["mem_limit_kb"]]
-        if sub:
-            kept = sub
-            filters.append("峰值内存 ≤ %.0f MB" % (p["mem_limit_kb"] / 1024.0))
-        else:
-            filters.append("内存 ≤ %.0f MB 无候选满足，已放宽" % (p["mem_limit_kb"] / 1024.0))
+        lim = p["mem_limit_kb"]
+        lab = "峰值内存 ≤ %.0f MB" % (lim / 1024.0)
+        limits.append((lab, "peak_kb", lambda v, lim=lim: v is not None and v <= lim))
     if p["f1_min"] is not None:
-        sub = [c for c in kept if (prof.get(c["model"], {}).get("mean_f1_H") or 0) >= p["f1_min"]]
-        if sub:
-            kept = sub
-            filters.append("%s ≥ %.2f" % (f1_term, p["f1_min"]))
-        else:
-            filters.append("%s ≥ %.2f 无候选满足，已放宽" % (f1_term, p["f1_min"]))
-    n_ok = len(kept)
-    qualified = {c["model"] for c in kept}
-    if filters and len(kept) < 5:
-        kept = kept + [c for c in hard.values() if c["model"] not in qualified]
-        filters.append("前 %d 个满足硬约束，其余为超预算备选" % n_ok)
+        lim = p["f1_min"]
+        lab = "%s ≥ %.2f" % (f1_term, lim)
+        limits.append((lab, "mean_f1_H", lambda v, lim=lim: v is not None and v >= lim))
+    for lab, field, ok in limits:
+        hard_labels.append(lab)
+        checks.append(dict(label=lab,
+                           count=sum(1 for c in base if ok(prof.get(c["model"], {}).get(field)))))
 
-    rts = [math.log(max(prof.get(c["model"], {}).get("runtime_ms", 50.0), 0.1)) for c in kept]
-    mems = [math.log(max(prof.get(c["model"], {}).get("peak_kb", 100.0), 0.1)) for c in kept]
+    feasible = [c for c in base
+                if all(ok(prof.get(c["model"], {}).get(field)) for _, field, ok in limits)]
+    n_ok = len(feasible)
+    feasible_set = {c["model"] for c in feasible}
+    infeasible_reasons, relax_suggestions = [], []
+    if n_ok == 0:
+        zero = [ch["label"] for ch in checks if ch["count"] == 0]
+        if zero:
+            infeasible_reasons.append("无可行候选：" + "、".join(zero) + "单独即无候选满足")
+            relax_suggestions = ["放宽" + lab for lab in zero]
+        else:
+            infeasible_reasons.append("无可行候选：各硬约束单独均有候选，但交集为空（" +
+                                      "；".join(hard_labels) + "）")
+            relax_suggestions = ["放宽任一项：" + "、".join(hard_labels)]
+
+    # 归一化基准取完整候选集，保证合规候选与放宽备选的综合分可比
+    rts = [math.log(max(prof.get(c["model"], {}).get("runtime_ms", 50.0), 0.1)) for c in full]
+    mems = [math.log(max(prof.get(c["model"], {}).get("peak_kb", 100.0), 0.1)) for c in full]
     rmin, rmax = min(rts), max(rts)
     mmin, mmax = min(mems), max(mems)
 
@@ -325,9 +337,10 @@ def rerank(rec, parsed, profile, expert_parsed=None):
     if p["memory"] != "none" and c == 0.0:
         c = 0.15 if p["memory"] == "strict" else 0.08
 
-    scored = []
-    for cinfo, rt, mem in zip(kept, rts, mems):
+    def make_row(cinfo, over_budget=False, reasons=None):
         pr = prof.get(cinfo["model"], {})
+        rt = math.log(max(pr.get("runtime_ms", 50.0), 0.1))
+        mem = math.log(max(pr.get("peak_kb", 100.0), 0.1))
         rt_n = (rt - rmin) / (rmax - rmin + 1e-9)
         mem_n = (mem - mmin) / (mmax - mmin + 1e-9)
         pref = 0.03 if cinfo["family"] in p["prefer_families"] else 0.0
@@ -335,37 +348,72 @@ def rerank(rec, parsed, profile, expert_parsed=None):
                 + a * (pr.get("mean_f1_H", 0.80) - 0.80)
                 + b * (pr.get("p10_f1_H", 0.50) - 0.50)
                 - c * rt_n - d * mem_n + pref)
-        row = dict(model=cinfo["model"], family=cinfo["family"],
-                   predicted=cinfo["predicted"], composite=round(float(comp), 4),
-                   runtime_ms=pr.get("runtime_ms"),
-                   peak_kb=pr.get("peak_kb"),
-                   mean_f1_H=pr.get("mean_f1_H"),
-                   p10_f1_H=pr.get("p10_f1_H"),
-                   over_budget=bool(filters and cinfo["model"] not in qualified))
-        scored.append(row)
-    scored.sort(key=lambda x: (x["over_budget"], -x["composite"]))
+        return dict(model=cinfo["model"], family=cinfo["family"],
+                    predicted=cinfo["predicted"], composite=round(float(comp), 4),
+                    runtime_ms=pr.get("runtime_ms"), peak_kb=pr.get("peak_kb"),
+                    mean_f1_H=pr.get("mean_f1_H"), p10_f1_H=pr.get("p10_f1_H"),
+                    over_budget=over_budget, reasons=reasons or [])
+
+    scored = [make_row(cinfo) for cinfo in feasible]
+    scored.sort(key=lambda x: -x["composite"])
     top5 = [dict(rank=i + 1, **row) for i, row in enumerate(scored[:5])]
     top10 = [dict(rank=i + 1, **row) for i, row in enumerate(scored[:10])]
 
-    extra_filters = [f for f in filters if f.startswith("前 ")]
+    alternatives = []
+    if len(feasible_set) < len(full):
+        alt_rows = []
+        for cinfo in full:
+            if cinfo["model"] in feasible_set:
+                continue
+            pr = prof.get(cinfo["model"], {})
+            reasons = (["方法族受限"] if cinfo["family"] in excl else [])
+            reasons += [lab for lab, field, ok in limits if not ok(pr.get(field))]
+            row = make_row(cinfo, over_budget=True, reasons=reasons)
+            row["_nviol"] = len(reasons)
+            alt_rows.append(row)
+        alt_rows.sort(key=lambda x: (x["_nviol"], -x["composite"]))
+        alternatives = [dict(rank=i + 1, **{k: v for k, v in r.items() if k != "_nviol"})
+                        for i, r in enumerate(alt_rows[:5])]
+
+    conflict_notes = []
+    if expert_parsed:
+        for key, lab in (("latency_limit_ms", "耗时上限"), ("mem_limit_kb", "内存上限"),
+                         ("f1_min", "库内F1下限")):
+            ev, uv = expert_parsed.get(key), user_p.get(key)
+            if ev is not None and uv is not None and abs(float(ev) - float(uv)) > 1e-9:
+                chosen = (min(ev, uv) if key != "f1_min" else max(ev, uv))
+                unit = (" MB" if key == "mem_limit_kb" else (" ms" if key == "latency_limit_ms" else ""))
+                factor = (1.0 / 1024.0 if key == "mem_limit_kb" else 1.0)
+                conflict_notes.append("%s：专家默认 %s 与本轮 %s 不同，按更严者 %s 执行" %
+                                      (lab, "%.2f%s" % (float(ev) * factor, unit),
+                                       "%.2f%s" % (float(uv) * factor, unit),
+                                       "%.2f%s" % (float(chosen) * factor, unit)))
+
     if expert_desc and user_desc:
         desc = "按 [专家知识默认约束：" + expert_desc + "] 与 [本次约束：" + user_desc + "]"
-        if extra_filters:
-            desc += "；" + "；".join(extra_filters)
-        desc += " 重排"
     elif expert_desc:
         desc = "按 [专家知识默认约束：" + expert_desc + "]"
-        if extra_filters:
-            desc += "；" + "；".join(extra_filters)
-        desc += " 重排"
     else:
-        active = _describe_active(p, filters)
-        desc = "按 [" + "；".join(active) + "] 重排" if active else "无额外约束，按预测相对分排序"
+        active = _describe_active(p, hard_labels)
+        desc = "按 [" + "；".join(active) + "] 重排" if active else "无额外约束，按推荐排序分排序"
+    if n_ok == 0:
+        desc += "；" + infeasible_reasons[0] + "，需" + "或".join(relax_suggestions) + "；需放宽条件的备选单列"
+    elif hard_labels:
+        desc += "；满足全部硬约束的可行候选共 %d 个" % n_ok
+        if alternatives:
+            desc += "，超预算或放宽备选单列"
+    if conflict_notes:
+        desc += "；" + "；".join(conflict_notes)
 
     out = dict(rec)
     out["top5"] = top5
     out["top10"] = top10
     out["full_ranking"] = scored
+    out["feasible_count"] = n_ok
+    out["hard_checks"] = checks
+    out["infeasible_reasons"] = infeasible_reasons
+    out["relax_suggestions"] = relax_suggestions
+    out["alternatives"] = alternatives
     out["constraints"] = p
     out["constraint_desc"] = desc
     out["excluded"] = p["exclude_families"]
